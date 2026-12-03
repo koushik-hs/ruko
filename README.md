@@ -26,12 +26,20 @@ From the project root in PowerShell, use the configured Gemini key and model to 
 
 ```powershell
 $env:RUKO_MOCK = "0"
-.\.venv\Scripts\python.exe scripts\try_vision.py .\sample_handwriting.jpg
+.\.venv\Scripts\python.exe scripts\try_vision.py .\demo_data\sign_of_b_dropped.jpg --no-cache --expect sign_of_b_dropped
+.\.venv\Scripts\python.exe scripts\try_vision.py .\demo_data\wrong_discriminant.jpg --no-cache --expect wrong_discriminant
+.\.venv\Scripts\python.exe scripts\try_vision.py .\demo_data\sample_handwriting.jpg --rotate 270 --no-cache --expect forgot_plus_minus
 ```
 
-The command prints the transcription, confidence, line coordinates, checker verdicts and misconception tag as JSON. Set `RUKO_MOCK=1` to use the shared demo transcription for any photo. Live results are cached by the prepared image hash, prompt, schema, model and temperature.
+The CLI prints the original reading, normalized text, confidence, boxes, checker verdicts, first confirmed wrong step, and inferred misconception as JSON. `--expect` compares the inferred tag with the expected one and exits with status 2 on a mismatch. The sideways sample requires 270 degrees of clockwise rotation after EXIF correction.
+
+Each run saves a new PNG under `.cache/vision/` and reports its full path as `annotated_image`. Compare the PNG with the original and check the printed raw text, especially the student's signs and fraction bars. The overlay uses the same prepared image Gemini sees. A box with valid geometry can still point to the wrong handwriting, so verify its placement visually.
+
+Live responses are cached by prepared image hash, prompt, schema, model, temperature, and normalization version. `--no-cache` makes a fresh request. Use `RUKO_MOCK=1` without `--expect` to exercise the shared fixture offline.
 
 Boxes use `[ymin, xmin, ymax, xmax]` relative to the upright image. A coordinate of 500 is halfway across its axis. A missing, reversed, zero-area, malformed or out-of-range box becomes `null` for that line. Its text remains available for review.
+
+The CLI sets `review_transcription` when Gemini reports confidence below 0.8 or the checker marks a line unverified. Confidence is a review signal. Even a high-confidence reading can contain an OCR error, and a schema-valid response can omit a handwritten line.
 
 To opt into one fresh Gemini request, run the live test explicitly.
 

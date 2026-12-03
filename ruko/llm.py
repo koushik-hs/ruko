@@ -26,6 +26,7 @@ def generate_json(
     mime_type: str | None = None,
     mock_fixture: str | None = None,
     cache: bool = False,
+    cache_version: int = 1,
     settings: Settings | None = None,
     temperature: float = TEMPERATURE,
 ) -> Response:
@@ -50,6 +51,7 @@ def generate_json(
     if cache:
         # An edit to the prompt or schema must not reuse an older transcription.
         request = {
+            "cache_version": cache_version,
             "model": settings.gemini_model,
             "temperature": temperature,
             "prompt": prompt,

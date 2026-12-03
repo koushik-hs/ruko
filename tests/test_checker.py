@@ -134,6 +134,17 @@ def test_coefficients_and_discriminant_chains_use_the_original_equation() -> Non
     assert result.correct_prefix_count == 5
 
 
+def test_space_separated_coefficient_assignments_preserve_the_real_first_error() -> None:
+    result = diagnose(attempt(
+        step(1, "a = 1, b = -5 c = 6"),
+        step(2, "D = 25 - 24 = 1"),
+        step(3, "x = (5 + 1) / 2", "answer"),
+    ))
+    assert result.step_verdicts == ["ok", "ok", "wrong"]
+    assert result.first_wrong_idx == 3
+    assert result.misconception_tag == "forgot_plus_minus"
+
+
 def test_raw_text_exposes_wrong_link_omitted_from_normalized_chain() -> None:
     calculation = Step(
         idx=2, kind="equation", raw_text="D = b² - 4ac = 25 - 20 = 1",
@@ -169,10 +180,11 @@ def test_unsupported_auxiliary_expression_is_not_silently_dropped() -> None:
     assert result.needs_transcription_confirmation
 
 
-def test_unreadable_step_may_hide_an_earlier_error_than_wrong_final_answer() -> None:
+@pytest.mark.parametrize("unreadable", ["x = (5 ± sqrt(?)", "x = (5+1) | 2"])
+def test_unreadable_step_may_hide_an_earlier_error_than_wrong_final_answer(unreadable: str) -> None:
     result = diagnose(attempt(
         step(1, "(x - 2)(x - 3) = 0"),
-        step(4, "x = (5 ± sqrt(?)"),
+        step(4, unreadable),
         step(7, "x = 4", "answer"),
     ))
 

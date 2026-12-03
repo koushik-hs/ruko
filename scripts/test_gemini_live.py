@@ -18,7 +18,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 from ruko.config import Settings, load_settings  # noqa: E402
 from ruko.llm import LLMError, generate_json  # noqa: E402
-from ruko.vision import transcribe  # noqa: E402
+from ruko.vision import prepare_image, transcribe_prepared  # noqa: E402
 
 
 class SmokeResponse(BaseModel):
@@ -69,11 +69,12 @@ def main() -> int:
         )
         _print_json("Simple structured response", simple)
 
-        image_path = PROJECT_ROOT / "sample_handwriting.jpg"
+        image_path = PROJECT_ROOT / "demo_data" / "sample_handwriting.jpg"
         if not image_path.is_file():
             print(f"Image not found: {image_path}")
             return 2
-        transcription = transcribe(image_path.read_bytes(), settings=settings, cache=False)
+        prepared = prepare_image(image_path.read_bytes(), clockwise=270)
+        transcription = transcribe_prepared(prepared, settings=settings, cache=False)
         _print_json("Handwriting transcription", transcription)
     except (LLMError, json.JSONDecodeError) as error:
         print(f"Gemini smoke test failed gracefully: {_friendly_error(error) if isinstance(error, LLMError) else error}")

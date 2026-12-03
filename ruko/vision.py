@@ -8,13 +8,15 @@ from pydantic import BaseModel, Field, TypeAdapter, ValidationError, field_valid
 from ruko.config import Settings, load_settings
 from ruko.llm import generate_json
 from ruko.models import BoundingBox, Step, StepKind, Transcription
-from ruko.notation import normalise
+from ruko.notation import NORMALISATION_VERSION, normalise
 
 PROMPT = """Transcribe EXACTLY what the student wrote, including mistakes. Never correct, simplify or complete anything. If a character is unclear, keep your best reading and lower confidence.
 Copy the problem statement and its equation as written. Preserve handwritten math symbols.
 List each line of the student's attempt in reading order, including scratch work and repeated lines.
-Use parentheses to represent the visible extent of a fraction bar or radical.
+Use plain text, with no LaTeX commands. Copy a visible plus sign above a minus as ±, and a lone plus sign as +. Copy the sign of each handwritten number independently of what the equation suggests.
+Use / for a clearly visible division stroke or fraction bar. Use parentheses to represent the visible extent of a fraction bar or radical.
 Give each line's raw text, kind, and bounding box [ymin,xmin,ymax,xmax] on a 0–1000 scale.
+Include the entire handwritten line in its box, including both parts of a stacked fraction.
 Use null if you cannot locate a line. Give one confidence score from 0 to 1."""
 
 _BOX = TypeAdapter(BoundingBox)
@@ -33,6 +35,13 @@ class _WrittenLine(BaseModel):
     kind: StepKind
     bbox: BoundingBox | None = None
 
+    @field_validator("raw_text")
+    @classmethod
+    def require_written_text(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("A handwritten line is empty")
+        return value
+
     @field_validator("bbox", mode="before")
     @classmethod
     def discard_bad_box(cls, value: object) -> list[int] | None:
@@ -42,8 +51,15 @@ class _WrittenLine(BaseModel):
 class _Reading(BaseModel):
     problem_text: str
     problem_equation: str = Field(description="Verbatim math portion of the problem statement")
-    steps: list[_WrittenLine]
+    steps: list[_WrittenLine] = Field(min_length=1)
     confidence: float = Field(ge=0, le=1)
+
+    @field_validator("problem_text", "problem_equation")
+    @classmethod
+    def require_problem(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("The problem transcription is empty")
+        return value
 
 
 def _upright_rgb(source: Image.Image) -> Image.Image:
@@ -57,9 +73,12 @@ def _upright_rgb(source: Image.Image) -> Image.Image:
     return image.convert("RGB")
 
 
-def _prepare_image(image_bytes: bytes) -> bytes:
+def prepare_image(image_bytes: bytes, *, clockwise: int = 0) -> bytes:
+    """Encode the exact image shared by Gemini and the photo CLI's overlay."""
     with Image.open(BytesIO(image_bytes)) as source:
         image = _upright_rgb(source)
+        if clockwise:
+            image = image.rotate(-clockwise, expand=True)
         image.thumbnail((1600, 1600), Image.Resampling.LANCZOS)
         output = BytesIO()
         image.save(output, format="JPEG", quality=90)
@@ -72,10 +91,18 @@ def transcribe(
     settings = settings or load_settings()
     if settings.mock:
         return generate_json(PROMPT, Transcription, mock_fixture="sign_of_b_dropped", settings=settings)
+    return transcribe_prepared(prepare_image(image_bytes), settings=settings, cache=cache)
 
+
+def transcribe_prepared(
+    jpeg: bytes, *, settings: Settings, cache: bool = True
+) -> Transcription:
+    """Transcribe a JPEG already returned by prepare_image()."""
+    if settings.mock:
+        return transcribe(jpeg, settings=settings)
     reading = generate_json(
-        PROMPT, _Reading, image=_prepare_image(image_bytes), mime_type="image/jpeg",
-        temperature=0, cache=cache, settings=settings,
+        PROMPT, _Reading, image=jpeg, mime_type="image/jpeg",
+        temperature=0, cache=cache, cache_version=NORMALISATION_VERSION, settings=settings,
     )
     return Transcription(
         problem_text=reading.problem_text,

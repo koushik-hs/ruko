@@ -134,6 +134,36 @@ def test_malformed_live_response_is_not_cached(
     assert not list(tmp_path.iterdir())
 
 
+@pytest.mark.parametrize(("failure", "message", "expected_attempts"), [
+    (401, "HTTP 401", 1), (429, "HTTP 429", 3), ("timeout", "Could not connect", 3),
+])
+def test_terminal_api_failure_is_safe_and_not_cached(
+    failure, message: str, expected_attempts: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    attempts = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        attempts.append(request)
+        if failure == "timeout":
+            raise httpx.ReadTimeout("Remote error details", request=request)
+        return httpx.Response(failure, json={"error": {"code": failure, "message": "Remote error details"}})
+
+    real_client = genai.Client
+
+    def client_with_test_transport(*, vertexai, api_key, http_options):
+        http_options.client_args = {"transport": httpx.MockTransport(respond)}
+        http_options.retry_options.max_delay = 0.001
+        return real_client(vertexai=vertexai, api_key=api_key, http_options=http_options)
+
+    monkeypatch.setattr(genai, "Client", client_with_test_transport)
+    monkeypatch.setattr(llm, "CACHE_DIR", tmp_path)
+    with pytest.raises(llm.LLMError, match=message) as error:
+        llm.generate_json("Transcribe", Transcription, cache=True, settings=LIVE_SETTINGS)
+    assert "Remote error details" not in str(error.value)
+    assert len(attempts) == expected_attempts
+    assert not list(tmp_path.iterdir())
+
+
 @pytest.mark.parametrize("bbox", [[0, 1, 2], [-1, 5, 20, 25], [50, 5, 20, 25]])
 def test_step_rejects_invalid_bbox(bbox: list[int]) -> None:
     with pytest.raises(ValidationError, match="bbox"):
