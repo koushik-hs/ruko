@@ -8,6 +8,7 @@ Coordinate = Annotated[int, Field(ge=0, le=1000)]
 StepKind = Literal["equation", "expression", "answer"]
 Language = Literal["English", "Hindi", "Hinglish", "Kannada", "Tamil"]
 StepVerdict = Literal["ok", "wrong", "unverified"]
+MAX_CONFUSION = 8
 Stage = Literal[
     "UPLOAD",
     "CONFIRM_TRANSCRIPTION",
@@ -78,9 +79,18 @@ class MistakeNote(BaseModel):
 class TutorState(BaseModel):
     stage: Stage = "UPLOAD"
     hint_level: int = Field(default=0, ge=0, le=4)
-    confusion_score: int = Field(default=0, ge=0)
+    confusion_score: int = Field(default=0, ge=0, le=MAX_CONFUSION)
     praise_log: list[str] = Field(default_factory=list)
     mistake_notebook: list[MistakeNote] = Field(default_factory=list)
     language: Language = "English"
     twin_problem: TwinProblem | None = None
     wrong_reply_count: int = Field(default=0, ge=0)
+    problem_sympy: str | None = None
+    focus_line: int | None = None
+    focus_bbox: BoundingBox | None = None
+    misconception_tag: str = "unknown"
+    correction_variables: list[str] = Field(default_factory=list)
+    expects_root_step: bool = False
+    last_wrong_signature: str | None = None
+    subproblem_solved: bool = False
+    reflection: str = ""
