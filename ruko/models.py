@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, field_validator
 
 Coordinate = Annotated[int, Field(ge=0, le=1000)]
 Language = Literal["English", "Hindi", "Hinglish", "Kannada", "Tamil"]
+StepVerdict = Literal["ok", "wrong", "unverified"]
 Stage = Literal[
     "UPLOAD",
     "CONFIRM_TRANSCRIPTION",
@@ -50,6 +51,8 @@ class Transcription(BaseModel):
 class Diagnosis(BaseModel):
     first_wrong_idx: int | None = None
     correct_prefix_count: int = Field(default=0, ge=0)
+    # Match transcription order so each line has a verdict even if labels repeat.
+    step_verdicts: list[StepVerdict] = Field(default_factory=list)
     misconception_tag: str = "unknown"
     # Tutor code can read these fields explicitly. Ordinary serialization omits them.
     final_answers: list[str] = Field(default_factory=list, exclude=True, repr=False)
