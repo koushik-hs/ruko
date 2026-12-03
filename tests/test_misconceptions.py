@@ -24,12 +24,31 @@ def attempt(
     ])
 
 
-def test_aarav_matches_sign_of_b() -> None:
-    fixture = (DEMO_DIR / "sign_of_b_dropped.json").read_bytes()
-    result = diagnose(Transcription.model_validate_json(fixture))
+def test_shared_aarav_meena_demo_preserves_transcription_and_targets_the_same_mistake() -> None:
+    fixture_path = DEMO_DIR / "sign_of_b_dropped.json"
+    fixture = fixture_path.read_bytes()
+    transcription = Transcription.model_validate_json(fixture)
+    original = transcription.model_copy(deep=True)
 
+    result = diagnose(transcription)
     assert result.first_wrong_idx == 2
+    assert result.step_verdicts == ["ok", "wrong"]
+    assert result.correct_prefix_count == 1
+    assert result.misconception_tag != "unknown"
     assert result.misconception_tag == "sign_of_b_dropped"
+
+    twin = get_twin(result.misconception_tag, transcription.problem_sympy)
+    polynomial = parse_problem(twin.problem_sympy)
+    a, b, c = polynomial.all_coeffs()
+    assert b < 0
+    assert all(str(root) not in result.final_answers for root in polynomial.real_roots())
+
+    # Repeating the same mistake on the twin should reproduce the diagnosis.
+    wrong_twin_step = f"{polynomial.gen} = ({b} ± sqrt({b**2 - 4*a*c}))/({2*a})"
+    twin_attempt = attempt(twin.problem_sympy, wrong_twin_step, problem=twin.problem_sympy)
+    assert diagnose(twin_attempt).misconception_tag == result.misconception_tag
+    assert transcription == original
+    assert fixture_path.read_bytes() == fixture
 
 
 @pytest.mark.parametrize(("wrong", "tag"), [

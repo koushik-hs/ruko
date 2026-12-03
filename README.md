@@ -19,3 +19,24 @@ Ruko's deterministic checker reviews handwritten steps for one-variable linear a
 ## Tests
 
 With the project requirements installed in Python 3.11 or newer, run `python -m pytest -q` from the project root. The automated tests run without live Gemini requests.
+
+## Trying a handwriting photo
+
+From the project root in PowerShell, use the configured Gemini key and model to inspect a photo.
+
+```powershell
+$env:RUKO_MOCK = "0"
+.\.venv\Scripts\python.exe scripts\try_vision.py .\sample_handwriting.jpg
+```
+
+The command prints the transcription, confidence, line coordinates, checker verdicts and misconception tag as JSON. Set `RUKO_MOCK=1` to use the shared demo transcription for any photo. Live results are cached by the prepared image hash, prompt, schema, model and temperature.
+
+Boxes use `[ymin, xmin, ymax, xmax]` relative to the upright image. A coordinate of 500 is halfway across its axis. A missing, reversed, zero-area, malformed or out-of-range box becomes `null` for that line. Its text remains available for review.
+
+To opt into one fresh Gemini request, run the live test explicitly.
+
+```powershell
+$env:RUKO_LIVE_TEST = "1"
+.\.venv\Scripts\python.exe -m pytest -q -m live
+Remove-Item Env:RUKO_LIVE_TEST
+```

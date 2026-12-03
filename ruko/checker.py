@@ -8,6 +8,7 @@ from sympy import (
 )
 
 from ruko.models import Diagnosis, Step, StepVerdict, Transcription
+from ruko.notation import normalise
 
 _PARSE_ERRORS = (
     SyntaxError, ValueError, TypeError, ArithmeticError, PolynomialError,
@@ -19,10 +20,7 @@ _AUXILIARY_ASSIGNMENT = re.compile(r"\s*([abcD])\s*=")
 def _normalize(text: str) -> str:
     if len(text) > 200:
         raise ValueError("Line exceeds the checker scope")
-    # Accept common handwritten notation as well as the transcription's explicit stars.
-    text = text.strip().translate(str.maketrans({"−": "-", "×": "*", "÷": "/"}))
-    text = text.replace("²", "**2").replace("^", "**").replace("+/-", "±")
-    return re.sub(r"(?<=[\d)])(?=[A-Za-z(])|(?<=\b[A-Za-z])(?=\()", "*", text)
+    return normalise(text)
 
 
 def _expression(text: str, names: dict[str, Expr]) -> Expr:
@@ -133,7 +131,7 @@ def auxiliary_text(step: Step, variable: Symbol) -> str | None:
 
 def auxiliary_values(text: str, coefficients: dict[str, Expr]) -> list[tuple[str, Expr]]:
     values = []
-    text = re.sub(r"(?<=[abc])(?=[abc])", "*", _normalize(text))
+    text = _normalize(text)
     for assignment in text.split(","):
         name, *links = (part.strip() for part in assignment.split("="))
         if name not in {"a", "b", "c", "D"} or not links:

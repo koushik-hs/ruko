@@ -2,9 +2,10 @@
 
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field
 
 Coordinate = Annotated[int, Field(ge=0, le=1000)]
+StepKind = Literal["equation", "expression", "answer"]
 Language = Literal["English", "Hindi", "Hinglish", "Kannada", "Tamil"]
 StepVerdict = Literal["ok", "wrong", "unverified"]
 Stage = Literal[
@@ -19,26 +20,26 @@ Stage = Literal[
 ]
 
 
+def _check_box_order(bbox: list[int]) -> list[int]:
+    ymin, xmin, ymax, xmax = bbox
+    if ymin >= ymax or xmin >= xmax:
+        raise ValueError("The bounding box must have a positive width and height.")
+    return bbox
+
+
+BoundingBox = Annotated[
+    list[Coordinate],
+    Field(min_length=4, max_length=4, description="[ymin, xmin, ymax, xmax], normalized to 0–1000"),
+    AfterValidator(_check_box_order),
+]
+
+
 class Step(BaseModel):
     idx: int = Field(ge=1)
     raw_text: str
     sympy_text: str
-    kind: Literal["equation", "expression", "answer"]
-    bbox: list[Coordinate] | None = Field(
-        default=None,
-        min_length=4,
-        max_length=4,
-        description="[ymin, xmin, ymax, xmax], normalized to 0–1000",
-    )
-
-    @field_validator("bbox")
-    @classmethod
-    def check_box_order(cls, bbox: list[int] | None) -> list[int] | None:
-        if bbox is not None:
-            ymin, xmin, ymax, xmax = bbox
-            if ymin >= ymax or xmin >= xmax:
-                raise ValueError("The bounding box must have a positive width and height.")
-        return bbox
+    kind: StepKind
+    bbox: BoundingBox | None = None
 
 
 class Transcription(BaseModel):

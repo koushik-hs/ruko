@@ -55,7 +55,7 @@ def test_cache_reuses_valid_response_and_refreshes_invalid_entry(
 
     def fake_request(
         prompt: str, schema: type[Transcription], image: bytes | None,
-        mime_type: str | None, settings: Settings,
+        mime_type: str | None, settings: Settings, temperature: float,
     ) -> str:
         requested_images.append(image)
         return fixture
@@ -107,7 +107,7 @@ def test_gemini_request_retries_and_sends_schema_and_image(
     monkeypatch.setattr(genai, "Client", client_with_test_transport)
     result = llm.generate_json(
         "Transcribe", Transcription, image=b"test photo", mime_type="image/jpeg",
-        settings=LIVE_SETTINGS,
+        settings=LIVE_SETTINGS, temperature=0,
     )
 
     assert result.confidence == 0.98
@@ -115,7 +115,7 @@ def test_gemini_request_retries_and_sends_schema_and_image(
     assert requests[-1].url.path.endswith("/test-model:generateContent")
     body = json.loads(requests[-1].content)
     assert body["generationConfig"]["responseMimeType"] == "application/json"
-    assert body["generationConfig"]["temperature"] <= 0.3
+    assert body["generationConfig"]["temperature"] == 0
     assert "steps" in body["generationConfig"]["responseSchema"]["properties"]
     assert body["contents"][0]["parts"][1]["inlineData"]["mimeType"] == "image/jpeg"
 

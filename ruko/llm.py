@@ -27,6 +27,7 @@ def generate_json(
     mock_fixture: str | None = None,
     cache: bool = False,
     settings: Settings | None = None,
+    temperature: float = TEMPERATURE,
 ) -> Response:
     """Validate every response against the caller's Pydantic model."""
     settings = settings or load_settings()
@@ -50,7 +51,7 @@ def generate_json(
         # An edit to the prompt or schema must not reuse an older transcription.
         request = {
             "model": settings.gemini_model,
-            "temperature": TEMPERATURE,
+            "temperature": temperature,
             "prompt": prompt,
             "schema": schema.model_json_schema(),
             "image_hash": hashlib.sha256(image).hexdigest() if image is not None else None,
@@ -63,7 +64,7 @@ def generate_json(
         except (OSError, ValidationError):
             pass  # A missing or damaged cache entry can be refreshed from Gemini.
 
-    text = _request_json(prompt, schema, image, mime_type, settings)
+    text = _request_json(prompt, schema, image, mime_type, settings, temperature)
     try:
         result = schema.model_validate_json(text)
     except ValidationError:
@@ -79,6 +80,7 @@ def _request_json(
     image: bytes | None,
     mime_type: str | None,
     settings: Settings,
+    temperature: float,
 ) -> str:
     # Import and initialize the SDK only for an actual Gemini request.
     from google import genai
@@ -102,7 +104,7 @@ def _request_json(
                 model=settings.gemini_model,
                 contents=contents,
                 config=types.GenerateContentConfig(
-                    temperature=TEMPERATURE,
+                    temperature=temperature,
                     response_mime_type="application/json",
                     response_schema=schema,
                 ),
