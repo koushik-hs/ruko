@@ -101,16 +101,15 @@ def _praise(state: TutorState, event: str, english: str, hinglish: str) -> list[
 def _finish(
     state: TutorState, messages: list[str], problem: Poly | None = None, *, setup: str | None = None,
 ) -> tuple[list[str], TutorState]:
-    protected = [problem] if problem is not None else []
-    if state.twin_problem is not None:
-        protected.append(parse_problem(state.twin_problem.problem_sympy))
-    checks = [(poly.gen, _roots(poly)) for poly in protected]
+    if state.stage in {"TWIN", "DONE"} and state.twin_problem is not None:
+        problem = parse_problem(state.twin_problem.problem_sympy)
+    roots = _roots(problem) if problem is not None else None
     fallback = _text(state, *_SAFE)
     guarded = [
         fallback if (
             len(line) > 100 or len(line.splitlines()) != 1 or
-            any(contains_answer_leak(line, variable, roots, allowed_setup=setup)
-                for variable, roots in checks)
+            (problem is not None and roots is not None
+             and contains_answer_leak(line, problem.gen, roots, allowed_setup=setup))
         ) else line
         for line in messages
     ]
@@ -203,14 +202,14 @@ def start(transcription: Transcription, *, language: Language = "English") -> tu
     return _finish(state, _hint(state, problem)[0], problem)
 
 
-def _corrected(state: TutorState, reply: str, problem: Poly, values: Set | None) -> bool:
+def _corrected(state: TutorState, reply: str, problem: Poly, values: Set | None) -> bool | None:
     if not state.correction_variables:
-        return values is not None and same_values(values, _roots(problem))
+        return None if values is None else same_values(values, _roots(problem))
     expected = _expected_auxiliary(problem)
     try:
         claims = auxiliary_values(reply, _coefficients(problem))
     except _PARSE_ERRORS:
-        return False
+        return None
     return set(state.correction_variables) <= {name for name, _ in claims} and all(
         _same_number(value, expected[name]) for name, value in claims
     )
@@ -220,18 +219,18 @@ def _why_prompt(state: TutorState) -> str:
     return _text(state, "Why do you think this happened?", "Tumhe kya lagta hai, yeh kyun hua?")
 
 
-def _found_sign(state: TutorState, reply: str, problem: Poly) -> bool:
+def _found_sign(state: TutorState, reply: str, problem: Poly) -> bool | None:
     if state.hint_level > 1 or state.misconception_tag != "sign_of_b_dropped":
-        return False
+        return None
     match = re.fullmatch(r"(-?b)\s*=\s*(.+)", reply)
     if match is None:
-        return False
+        return None
     label, value = match.groups()
     b = _coefficients(problem)["b"]
     try:
         return _same_number(_number(value), -b if label == "-b" else b)
     except _PARSE_ERRORS:
-        return False
+        return None
 
 
 def _advance_hint(state: TutorState, problem: Poly, delta: int):
@@ -247,15 +246,28 @@ def _advance_hint(state: TutorState, problem: Poly, delta: int):
     return _finish(state, [prompt], problem)
 
 
+def _unexpected(state: TutorState, problem: Poly, previous_count: int, message: str):
+    state.unexpected_reply_count = (previous_count + 1) % 3
+    if state.unexpected_reply_count == 0:
+        if state.stage == "HINTING":
+            return _advance_hint(state, problem, 1)
+        _adjust(state, 1)
+    return _finish(state, [message], problem)
+
+
 def _hinting(state: TutorState, reply: str, problem: Poly) -> tuple[list[str], TutorState]:
+    previous_count = state.unexpected_reply_count
+    state.unexpected_reply_count = 0
     if not reply:
-        return _finish(state, [_text(state, *_SAFE)], problem)
+        return _unexpected(state, problem, previous_count, _text(state, *_SAFE))
     words = " ".join(reply.casefold().replace("’", "'").split())
     if any(phrase in words for phrase in _UNSURE):
         return _advance_hint(state, problem, 2)
     if _HINT.search(words):
         return _advance_hint(state, problem, 1)
-    if _found_sign(state, reply, problem):
+    found_sign = _found_sign(state, reply, problem)
+    understood = found_sign is not None
+    if found_sign:
         _adjust(state, -2)
         praise = _praise(state, "found_sign", "You checked the sign of the coefficient.",
                          "Tumne coefficient ka sign check kiya.")
@@ -266,6 +278,7 @@ def _hinting(state: TutorState, reply: str, problem: Poly) -> tuple[list[str], T
     if check:
         try:
             value, result = map(_number, check.groups())
+            understood = True
             valid = value.is_real is True and _same_number(problem.eval(value), result)
         except _PARSE_ERRORS:
             valid = False
@@ -284,7 +297,9 @@ def _hinting(state: TutorState, reply: str, problem: Poly) -> tuple[list[str], T
             if normalise(head) != normalise(label):
                 answer = ""
         try:
-            valid = _same_number(_number(answer), _number(expected))
+            answer_value = _number(answer)
+            understood = True
+            valid = _same_number(answer_value, _number(expected))
         except _PARSE_ERRORS:
             valid = False
         if valid:
@@ -303,7 +318,8 @@ def _hinting(state: TutorState, reply: str, problem: Poly) -> tuple[list[str], T
         return _finish(state, [_text(state, "Simplify the setup into your own answer.",
                                      "Setup simplify karke apna answer likho.")], problem)
     values = _answer(reply, problem, roots_only=state.expects_root_step)
-    if _corrected(state, reply, problem, values):
+    corrected = _corrected(state, reply, problem, values)
+    if corrected:
         _adjust(state, -2)
         state.stage = "FIXED"
         early = state.hint_level <= 1
@@ -315,9 +331,10 @@ def _hinting(state: TutorState, reply: str, problem: Poly) -> tuple[list[str], T
         state.stage = "ASK_WHY"
         return _finish(state, praise + [_why_prompt(state)], problem)
 
-    if values is None and check is None and not re.search(r"[=\d±√]", reply):
-        return _finish(state, [_text(state, "Write a calculation or ask for a hint.",
-                                     "Ek calculation likho ya hint maango.")], problem)
+    if corrected is None and values is None and not understood:
+        return _unexpected(state, problem, previous_count, _text(
+            state, "Write a calculation or ask for a hint.", "Ek calculation likho ya hint maango."
+        ))
     state.wrong_reply_count += 1
     signature = _signature(reply, values)
     delta = 2 if signature == state.last_wrong_signature else 1
@@ -356,11 +373,14 @@ def handle(state: TutorState, student_reply: str) -> tuple[list[str], TutorState
     if state.stage == "TWIN" and state.twin_problem is not None:
         twin = parse_problem(state.twin_problem.problem_sympy)
         values = _answer(reply, twin, roots_only=True)
-        if values is None or not same_values(values, _roots(twin)):
-            if values is not None:
-                _adjust(state, 1)
-            return _finish(state, [_text(state, "Check every answer in the practice equation.",
-                                         "Practice equation mein har answer check karo.")], problem)
+        prompt = _text(state, "Check every answer in the practice equation.",
+                       "Practice equation mein har answer check karo.")
+        if values is None:
+            return _unexpected(state, problem, state.unexpected_reply_count, prompt)
+        state.unexpected_reply_count = 0
+        if not same_values(values, _roots(twin)):
+            _adjust(state, 1)
+            return _finish(state, [prompt], problem)
         _adjust(state, -2)
         entry = _entry(state)
         language = _language(state)

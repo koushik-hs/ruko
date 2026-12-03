@@ -147,6 +147,34 @@ def test_twin_requires_the_complete_answer_to_the_twin(attempt: Transcription) -
     assert TutorState.model_validate_json(state.model_dump_json()) == state
 
 
+def test_twin_messages_protect_twin_roots_and_allow_original_roots(attempt: Transcription, monkeypatch) -> None:
+    _, state = start(attempt)
+    _, state = handle(state, "2, 3")
+    entry = tutor._LIBRARY["sign_of_b_dropped"]
+    monkeypatch.setitem(entry["root_cause"], "English", "You already found x = 2 and x = 3.")
+    monkeypatch.setitem(entry["habit"], "English", "The practice answer is x = 5.")
+    messages, state = handle(state, "I forgot the sign.")
+    assert state.stage == "TWIN"
+    assert messages[0] == "You already found x = 2 and x = 3."
+    assert messages[1] == "Check this line and write your next step."
+    assert all("x = 5" not in message for message in messages)
+
+
+def test_three_unexpected_replies_raise_the_score_and_recognized_reply_resets_streak(
+    attempt: Transcription,
+) -> None:
+    _, state = start(attempt)
+    _, state = handle(state, "My pen ran out")
+    assert state.unexpected_reply_count == 1
+    _, state = handle(state, "hint")
+    assert state.unexpected_reply_count == 0
+    for count, reply in enumerate(("Is this question 3?", "x = ?"), start=1):
+        _, state = handle(state, reply)
+        assert state.unexpected_reply_count == count and state.confusion_score == 1
+    _, state = handle(state, "Still looking")
+    assert (state.unexpected_reply_count, state.confusion_score, state.hint_level) == (0, 2, 2)
+
+
 def test_auxiliary_mistake_requires_correcting_the_actual_claim(attempt: Transcription) -> None:
     attempt.steps[1] = Step(idx=2, raw_text="D = 49", sympy_text="D = 49", kind="equation")
     _, state = start(attempt)

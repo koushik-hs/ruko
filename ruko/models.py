@@ -85,6 +85,7 @@ class TutorState(BaseModel):
     language: Language = "English"
     twin_problem: TwinProblem | None = None
     wrong_reply_count: int = Field(default=0, ge=0)
+    unexpected_reply_count: int = Field(default=0, ge=0, le=2)
     problem_sympy: str | None = None
     focus_line: int | None = None
     focus_bbox: BoundingBox | None = None

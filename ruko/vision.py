@@ -116,6 +116,32 @@ def transcribe_prepared(
     )
 
 
+def revise_transcription(
+    original: Transcription, equation: str, lines: list[str], *, trust_boxes: bool = True,
+) -> Transcription:
+    """Build an editable reading without altering the original OCR or its geometry."""
+    original_lines = [step.raw_text for step in original.steps]
+    edited = equation != original.problem_sympy or lines != original_lines
+    keep_boxes = trust_boxes and not edited
+    steps = []
+    for position, line in enumerate(lines):
+        old = original.steps[position] if len(lines) == len(original.steps) else None
+        if old is not None and line == old.raw_text:
+            kind = old.kind
+        elif position == len(lines) - 1:
+            kind = "answer"
+        else:
+            kind = "equation" if "=" in line else "expression"
+        steps.append(Step(idx=position + 1, raw_text=line, sympy_text=normalise(line), kind=kind,
+                          bbox=old.bbox if keep_boxes and old is not None else None))
+    return Transcription(
+        problem_text=equation if equation != original.problem_sympy else original.problem_text,
+        problem_sympy=normalise(equation),
+        confidence=original.confidence,
+        steps=steps,
+    )
+
+
 def draw_circle(image: Image.Image, bbox: list[int] | None) -> Image.Image:
     box = _usable_box(bbox)
     if box is None:

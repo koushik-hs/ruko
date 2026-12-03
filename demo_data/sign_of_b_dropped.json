@@ -7,14 +7,14 @@
       "raw_text": "x² − 5x + 6 = 0",
       "sympy_text": "x**2 - 5*x + 6 = 0",
       "kind": "equation",
-      "bbox": null
+      "bbox": [308, 179, 424, 827]
     },
     {
       "idx": 2,
       "raw_text": "x = (−5 ± √1)/2",
       "sympy_text": "x = (-5 ± sqrt(1))/2",
       "kind": "answer",
-      "bbox": null
+      "bbox": [529, 28, 805, 656]
     }
   ],
   "confidence": 0.98
