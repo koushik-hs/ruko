@@ -13,19 +13,22 @@ _PARSE_ERRORS = (
     SyntaxError, ValueError, TypeError, ArithmeticError, PolynomialError,
     NotImplementedError, RecursionError,
 )
+_AUXILIARY_ASSIGNMENT = re.compile(r"\s*([abcD])\s*=")
 
 
 def _normalize(text: str) -> str:
+    if len(text) > 200:
+        raise ValueError("Line exceeds the checker scope")
     # Accept common handwritten notation as well as the transcription's explicit stars.
     text = text.strip().translate(str.maketrans({"−": "-", "×": "*", "÷": "/"}))
     text = text.replace("²", "**2").replace("^", "**").replace("+/-", "±")
     return re.sub(r"(?<=[\d)])(?=[A-Za-z(])|(?<=\b[A-Za-z])(?=\()", "*", text)
 
 
-def _expression(text: str, variable: Symbol) -> Expr:
+def _expression(text: str, names: dict[str, Expr]) -> Expr:
     text = text.strip()
     # Bound input and repeated squaring before doing exact arithmetic on uploaded text.
-    if len(text) > 200 or text.count("**") > 5:
+    if text.count("**") > 5 or "#" in text:
         raise ValueError("Expression exceeds the checker scope")
 
     def read(node: ast.expr) -> Expr:
@@ -36,8 +39,8 @@ def _expression(text: str, variable: Symbol) -> Expr:
                 if literal is not None and re.fullmatch(r"\d*\.?\d+|\d+\.", literal):
                     # Exact decimals keep 0.5 and 1/2 equal when comparing roots.
                     return Rational(literal)
-            case ast.Name(id=name) if name == variable.name:
-                return variable
+            case ast.Name(id=name) if name in names:
+                return names[name]
             case ast.UnaryOp(op=ast.UAdd(), operand=operand):
                 return read(operand)
             case ast.UnaryOp(op=ast.USub(), operand=operand):
@@ -61,21 +64,25 @@ def _expression(text: str, variable: Symbol) -> Expr:
                     return a**b
         raise ValueError("Unsupported mathematical expression")
 
-    return read(ast.parse(text, mode="eval").body)
+    tree = ast.parse(text, mode="eval")
+    if sum(1 for _ in ast.walk(tree)) > 64:
+        raise ValueError("Expression exceeds the checker scope")
+    return read(tree.body)
 
 
 def _equation(text: str, variable: Symbol) -> Expr:
     left, right = text.split("=")
-    difference = _expression(left, variable) - _expression(right, variable)
+    names = {variable.name: variable}
+    difference = _expression(left, names) - _expression(right, names)
     if Poly(difference, variable).degree() > 2:
         raise ValueError("Only linear and quadratic equations are supported")
     return difference
 
 
 def _step_values(step: Step, variable: Symbol) -> Set:
-    if len(step.sympy_text) > 200:
-        raise ValueError("Step exceeds the checker scope")
-    text = _normalize(step.sympy_text)
+    # Prefer a fuller equality chain so normalization cannot hide a written claim.
+    raw_has_more_equalities = step.raw_text.count("=") > step.sympy_text.count("=")
+    text = _normalize(step.raw_text if raw_has_more_equalities else step.sympy_text)
     # Written answer lists and ± both represent alternatives, so take their union.
     if text.startswith("{") and text.endswith("}"):
         text = text[1:-1]
@@ -91,12 +98,44 @@ def _step_values(step: Step, variable: Symbol) -> Set:
             if "=" in branch:
                 values = values.union(solveset(_equation(branch, variable), variable, domain=S.Reals))
             else:
-                candidate = _expression(branch, variable)
+                candidate = _expression(branch, {variable.name: variable})
                 # A bare formula value can stand for a root. A bare x-expression has no stated relation.
                 if candidate.free_symbols or step.kind == "equation":
                     raise ValueError("Expected an equation or a numeric value")
                 values = values.union(FiniteSet(candidate))
     return values
+
+
+def _auxiliary_text(step: Step, variable: Symbol) -> str | None:
+    raw = _AUXILIARY_ASSIGNMENT.match(step.raw_text)
+    if raw and raw[1] != variable.name:
+        return step.raw_text
+    normalized = _AUXILIARY_ASSIGNMENT.match(step.sympy_text)
+    if normalized and normalized[1] != variable.name:
+        if step.raw_text.count("=") > step.sympy_text.count("="):
+            return step.raw_text
+        return step.sympy_text
+    return None
+
+
+def _auxiliary_verdict(text: str, coefficients: dict[str, Expr]) -> StepVerdict:
+    if not coefficients:
+        return "unverified"
+    # Use the original coefficients so a mistaken assignment cannot redefine the problem.
+    a, b, c = (coefficients[name] for name in "abc")
+    expected = {**coefficients, "D": b**2 - 4*a*c}
+    text = re.sub(r"(?<=[abc])(?=[abc])", "*", _normalize(text))
+    correct = True
+    for assignment in text.split(","):
+        name, *links = (part.strip() for part in assignment.split("="))
+        if name not in expected or not links:
+            return "unverified"
+        # Compare every link, and exclude the target so a line such as D = D proves nothing.
+        known = {key: value for key, value in coefficients.items() if key != name}
+        for link in links:
+            if simplify(_expression(link, known) - expected[name]) != 0:
+                correct = False
+    return "ok" if correct else "wrong"
 
 
 def _same_values(first: Set, second: Set) -> bool:
@@ -112,42 +151,64 @@ def _same_values(first: Set, second: Set) -> bool:
 
 def diagnose(transcription: Transcription) -> Diagnosis:
     diagnosis = Diagnosis()
-    problem = _normalize(transcription.problem_sympy)
-    variables = set(re.findall(r"\b[A-Za-z]\b", problem))
     try:
+        problem = _normalize(transcription.problem_sympy)
+        variables = set(re.findall(r"\b[A-Za-z]\b", problem))
         # A single original unknown anchors comparisons throughout the attempt.
         name, = variables
         variable = Symbol(name, real=True)
         original = _equation(problem, variable)
+        polynomial = Poly(original, variable)
+        terms = polynomial.all_coeffs()
+        if polynomial.degree() not in (1, 2) or not all(term.is_real is True for term in terms):
+            raise ValueError("Expected a linear or quadratic equation with real coefficients")
         roots = solveset(original, variable, domain=S.Reals)
     except _PARSE_ERRORS:
         diagnosis.step_verdicts = ["unverified"] * len(transcription.steps)
+        diagnosis.local_equivalence = [None] * len(transcription.steps)
+        if transcription.steps:
+            diagnosis.first_unverified_idx = transcription.steps[0].idx
+        diagnosis.needs_transcription_confirmation = True
         return diagnosis
 
     if isinstance(roots, FiniteSet):
         diagnosis.final_answers = [str(root) for root in roots]
 
-    previous = roots
+    coefficients = dict(zip("abc", terms)) if len(terms) == 3 else {}
+    previous: Set | None = roots
     for position, step in enumerate(transcription.steps):
         verdict: StepVerdict = "unverified"
+        local_equivalence = None
         try:
-            values = _step_values(step, variable)
-            if position == len(transcription.steps) - 1 and step.kind == "answer":
-                # Check the complete final set against the original, even after an unreadable line.
-                correct = _same_values(values, roots)
-                if correct and isinstance(values, FiniteSet):
-                    correct = all(simplify(original.subs(variable, value)) == 0 for value in values)
+            auxiliary = _auxiliary_text(step, variable)
+            if auxiliary is not None:
+                verdict = _auxiliary_verdict(auxiliary, coefficients)
             else:
-                correct = _same_values(values, previous)
-            verdict = "ok" if correct else "wrong"
-            previous = values
+                values = _step_values(step, variable)
+                # Adjacent equations can agree after an error. Use the original for the verdict.
+                if previous is not None:
+                    local_equivalence = _same_values(values, previous)
+                correct = _same_values(values, roots)
+                is_final_answer = position == len(transcription.steps) - 1 and step.kind == "answer"
+                if correct and is_final_answer and isinstance(values, FiniteSet):
+                    # Substitution also verifies each member of a complete final set.
+                    correct = all(simplify(original.subs(variable, value)) == 0 for value in values)
+                verdict = "ok" if correct else "wrong"
+                previous = values
         except _PARSE_ERRORS:
-            # An unreadable line leaves the last parseable comparison available.
             pass
 
-        if verdict == "wrong" and diagnosis.first_wrong_idx is None:
+        if verdict == "unverified":
+            # Resume checking against the original, but do not infer equivalence across a gap.
+            previous = None
+            local_equivalence = None
+            if diagnosis.first_unverified_idx is None:
+                diagnosis.first_unverified_idx = step.idx
+                diagnosis.needs_transcription_confirmation = diagnosis.first_wrong_idx is None
+        elif verdict == "wrong" and diagnosis.first_wrong_idx is None:
             diagnosis.first_wrong_idx = step.idx
         if verdict == "ok" and diagnosis.correct_prefix_count == position:
             diagnosis.correct_prefix_count += 1
         diagnosis.step_verdicts.append(verdict)
+        diagnosis.local_equivalence.append(local_equivalence)
     return diagnosis

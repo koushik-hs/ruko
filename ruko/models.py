@@ -50,9 +50,13 @@ class Transcription(BaseModel):
 
 class Diagnosis(BaseModel):
     first_wrong_idx: int | None = None
+    first_unverified_idx: int | None = None
+    needs_transcription_confirmation: bool = False
     correct_prefix_count: int = Field(default=0, ge=0)
     # Match transcription order so each line has a verdict even if labels repeat.
     step_verdicts: list[StepVerdict] = Field(default_factory=list)
+    # Auxiliary or unreadable lines have no local root-set comparison.
+    local_equivalence: list[bool | None] = Field(default_factory=list)
     misconception_tag: str = "unknown"
     # Tutor code can read these fields explicitly. Ordinary serialization omits them.
     final_answers: list[str] = Field(default_factory=list, exclude=True, repr=False)

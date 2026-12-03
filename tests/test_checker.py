@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Literal
 
 import pytest
@@ -90,3 +91,146 @@ def test_unparseable_original_leaves_all_steps_unverified() -> None:
 
     assert result.step_verdicts == ["unverified", "unverified"]
     assert result.final_answers == []
+
+
+def test_two_empty_sets_do_not_recover_the_original_roots() -> None:
+    result = diagnose(attempt(
+        step(1, "x² - 5x + 6 = 0"),
+        step(2, "x² + 1 = 0"),
+        step(3, "x² + 4 = 0"),
+    ))
+
+    assert result.step_verdicts == ["ok", "wrong", "wrong"]
+    assert result.local_equivalence == [True, False, True]
+    assert result.first_wrong_idx == 2
+    assert result.correct_prefix_count == 1
+
+
+def test_equivalent_steps_with_no_real_roots_are_valid() -> None:
+    result = diagnose(attempt(
+        step(1, "x² = -1"),
+        step(2, "2x² + 2 = 0"),
+        problem="x² + 1 = 0",
+    ))
+
+    assert result.step_verdicts == ["ok", "ok"]
+    assert result.local_equivalence == [True, True]
+    assert result.first_wrong_idx is None
+    assert result.correct_prefix_count == 2
+
+
+def test_coefficients_and_discriminant_chains_use_the_original_equation() -> None:
+    result = diagnose(attempt(
+        step(1, "a = 1, b = -5, c = 6"),
+        step(2, "D = b² - 4ac"),
+        step(3, "D = 25 - 24 = 1"),
+        step(4, "D = b² - 4ac = 25 - 24"),
+        step(5, "x = 2 or x = 3", "answer"),
+    ))
+
+    assert result.step_verdicts == ["ok"] * 5
+    assert result.local_equivalence == [None, None, None, None, True]
+    assert result.first_wrong_idx is None
+    assert result.correct_prefix_count == 5
+
+
+def test_raw_text_exposes_wrong_link_omitted_from_normalized_chain() -> None:
+    calculation = Step(
+        idx=2, kind="equation", raw_text="D = b² - 4ac = 25 - 20 = 1",
+        sympy_text="D = 1",
+    )
+    result = diagnose(attempt(step(1, "a = 1, b = -5, c = 6"), calculation))
+
+    assert result.step_verdicts == ["ok", "wrong"]
+    assert result.first_wrong_idx == 2
+
+
+def test_wrong_coefficient_is_caught_and_does_not_change_discriminant_context() -> None:
+    result = diagnose(attempt(step(1, "a = 1, b = 5, c = 6"), step(2, "D = b² - 4ac")))
+
+    assert result.step_verdicts == ["wrong", "ok"]
+    assert result.first_wrong_idx == 1
+
+
+def test_wrong_discriminant_formula_is_caught() -> None:
+    result = diagnose(attempt(step(1, "D = b² + 4ac")))
+
+    assert result.step_verdicts == ["wrong"]
+    assert result.first_wrong_idx == 1
+
+
+def test_unsupported_auxiliary_expression_is_not_silently_dropped() -> None:
+    calculation = Step(
+        idx=1, kind="equation", raw_text="D = 25 - ? = 1", sympy_text="D = 1",
+    )
+    result = diagnose(attempt(calculation, step(2, "x = 3 or x = 2", "answer")))
+
+    assert result.step_verdicts == ["unverified", "ok"]
+    assert result.needs_transcription_confirmation
+
+
+def test_unreadable_step_may_hide_an_earlier_error_than_wrong_final_answer() -> None:
+    result = diagnose(attempt(
+        step(1, "(x - 2)(x - 3) = 0"),
+        step(4, "x = (5 ± sqrt(?)"),
+        step(7, "x = 4", "answer"),
+    ))
+
+    assert result.step_verdicts == ["ok", "unverified", "wrong"]
+    assert result.local_equivalence == [True, None, None]
+    assert result.first_unverified_idx == 4
+    assert result.first_wrong_idx == 7
+    assert result.correct_prefix_count == 1
+    assert result.needs_transcription_confirmation
+    assert result.misconception_tag == "unknown"
+
+
+def test_unreadable_line_after_a_known_error_preserves_the_first_error() -> None:
+    result = diagnose(attempt(step(1, "x = 4"), step(2, "x = ?")))
+
+    assert result.step_verdicts == ["wrong", "unverified"]
+    assert result.first_wrong_idx == 1
+    assert result.first_unverified_idx == 2
+    assert not result.needs_transcription_confirmation
+
+
+def test_rearranged_equation_and_repeated_root() -> None:
+    result = diagnose(attempt(
+        step(1, "4x = x² + 4"),
+        step(2, "(x - 2)² = 0"),
+        step(3, "x = 2", "answer"),
+        problem="x² - 4x + 4 = 0",
+    ))
+
+    assert result.step_verdicts == ["ok", "ok", "ok"]
+    assert result.final_answers == ["2"]
+
+
+def test_one_of_two_distinct_roots_is_incomplete() -> None:
+    result = diagnose(attempt(step(1, "x = 2", "answer")))
+
+    assert result.step_verdicts == ["wrong"]
+    assert result.first_wrong_idx == 1
+
+
+@pytest.mark.parametrize(
+    ("problem", "changed"), [("x = 2", "x² = 4"), ("x(x - 2) = 0", "x - 2 = 0")],
+)
+def test_supported_equations_that_add_or_lose_roots_are_wrong(problem: str, changed: str) -> None:
+    result = diagnose(attempt(step(1, changed), problem=problem))
+
+    assert result.step_verdicts == ["wrong"]
+
+
+def test_transcribed_code_is_never_executed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    marker = tmp_path / "executed.txt"
+    payload = "x = open('executed.txt', 'w')"
+
+    assert diagnose(attempt(step(1, payload))).step_verdicts == ["unverified"]
+    assert not marker.exists()
+
+
+@pytest.mark.parametrize("text", ["x = 1" + "+1" * 150, "x = 2**1000000", "D = 1 + (lambda: 0)()"])
+def test_oversized_or_unsupported_input_returns_a_verdict(text: str) -> None:
+    assert diagnose(attempt(step(1, text))).step_verdicts == ["unverified"]
