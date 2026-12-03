@@ -1,0 +1,21 @@
+{
+  "problem_text": "Solve x² − 5x + 6 = 0.",
+  "problem_sympy": "x**2 - 5*x + 6 = 0",
+  "steps": [
+    {
+      "idx": 1,
+      "raw_text": "x² − 5x + 6 = 0",
+      "sympy_text": "x**2 - 5*x + 6 = 0",
+      "kind": "equation",
+      "bbox": null
+    },
+    {
+      "idx": 2,
+      "raw_text": "x = (−5 ± √1)/2",
+      "sympy_text": "x = (-5 ± sqrt(1))/2",
+      "kind": "answer",
+      "bbox": null
+    }
+  ],
+  "confidence": 0.98
+}
