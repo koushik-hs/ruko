@@ -29,6 +29,7 @@ def test_demo_chat_selfcheck_twin_and_notebook(monkeypatch) -> None:
     assert not app.exception
     assert app.session_state.tutor_state.focus_bbox is not None
     assert app.success[0].value == "Step 1 is solid."
+    assert any("<ellipse " in item.value for item in app.markdown)
     app.sidebar.toggle[0].set_value(True).run()
     assert app.sidebar.json
     button(app, "Ask for a hint").click().run()
@@ -51,6 +52,7 @@ def test_demo_chat_selfcheck_twin_and_notebook(monkeypatch) -> None:
     assert not app.exception
     assert app.session_state.tutor_state.stage == "DONE"
     assert any(heading.value == "Mistake Notebook" for heading in app.subheader)
+    assert any("ruko-notebook" in item.value and "Twin solve kiya" in item.value for item in app.markdown)
     button(app, "Reset").click().run()
     assert app.session_state.photo is None and app.session_state.chat == []
 
@@ -80,6 +82,7 @@ def test_edit_clears_confirmation_and_boxes_and_requires_recheck() -> None:
     button(app, "Confirm").click().run()
     assert app.session_state.tutor_state.misconception_tag == "forgot_plus_minus"
     assert app.session_state.tutor_state.focus_bbox is None
+    assert all("<ellipse " not in item.value for item in app.markdown)
     button(app, "90°").click().run()
     assert not app.exception
     assert app.session_state.rotation == 90 and app.session_state.original_ocr is None

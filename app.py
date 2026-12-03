@@ -10,6 +10,7 @@ from ruko import checker, tutor, vision
 from ruko.config import DEMO_DIR, Settings, load_settings
 from ruko.llm import LLMError
 from ruko.models import TutorState
+from ruko.ui import components
 
 DEMO_PHOTO = DEMO_DIR / "sign_of_b_dropped.jpg"
 
@@ -118,6 +119,9 @@ def review_reading(settings: Settings) -> None:
     if state.tutor_state.stage == "CONFIRM_TRANSCRIPTION":
         for message in state.chat[0][1]:
             st.warning(message)
+        st.markdown(components.transcription_lines(
+            state.edited_reading.steps, state.diagnosis, None, hinglish=state.language == "Hinglish",
+        ), unsafe_allow_html=True)
         return
     diagnosis = state.diagnosis
     if diagnosis.correct_prefix_count:
@@ -127,11 +131,10 @@ def review_reading(settings: Settings) -> None:
             "Step 1 sahi hai." if count == 1 else f"Steps 1–{count} sahi hain.",
         )
         st.success(summary)
-    for line, verdict in zip(state.edited_reading.steps, diagnosis.step_verdicts):
-        if verdict == "ok" and line.idx <= diagnosis.correct_prefix_count:
-            st.markdown(f":green[✓ Step {line.idx}]")
-        elif line.idx == state.tutor_state.focus_line:
-            st.caption(text(f"Look at step {line.idx}.", f"Step {line.idx} dobara dekho."))
+    st.markdown(components.transcription_lines(
+        state.edited_reading.steps, diagnosis, state.tutor_state.focus_line,
+        hinglish=state.language == "Hinglish",
+    ), unsafe_allow_html=True)
 
 
 def submit_reply(reply: str) -> None:
@@ -144,21 +147,24 @@ def submit_reply(reply: str) -> None:
 def tutoring() -> None:
     state = st.session_state
     session = state.tutor_state
+    hinglish = state.language == "Hinglish"
+    if session.stage == "HINTING":
+        st.markdown(components.hint_dots(session.hint_level, hinglish=hinglish), unsafe_allow_html=True)
     for role, messages in state.chat:
         with st.chat_message(role):
-            for message in messages:
-                st.text(message)
+            st.markdown(components.chat_bubble(role, messages), unsafe_allow_html=True)
+    stars = components.star_chips(session.praise_log, hinglish=hinglish)
+    if stars and session.stage != "DONE":
+        st.markdown(stars, unsafe_allow_html=True)
     if session.stage == "DONE":
-        for note in session.mistake_notebook:
+        for index, note in enumerate(session.mistake_notebook):
             with st.container(border=True):
                 st.subheader("Mistake Notebook")
-                for label, value in (
-                    (text("What happened", "Kya hua"), note.what),
-                    (text("Why", "Kyun"), note.why),
-                    (text("My habit", "Meri aadat"), note.habit),
-                ):
-                    st.caption(label)
-                    st.text(value)
+                card, download = components.notebook(note, session.praise_log, hinglish=hinglish)
+                st.markdown(card, unsafe_allow_html=True)
+                st.download_button(text("Download notebook", "Notebook download karo"), data=download,
+                                   file_name="ruko-mistake-notebook.txt", mime="text/plain",
+                                   key=f"download_note_{index}")
         return
     if session.stage == "HINTING" and session.hint_level == 2:
         with st.form("self_check", clear_on_submit=True):
@@ -177,6 +183,25 @@ def tutoring() -> None:
         submit_reply(reply)
 
 
+def show_progress(slot) -> None:
+    state = st.session_state
+    session = state.tutor_state
+    if state.photo is None:
+        current = 0
+    elif not state.confirmed or session.stage == "CONFIRM_TRANSCRIPTION":
+        current = 1
+    elif session.stage == "HINTING" and session.hint_level == 0:
+        current = 2
+    elif session.stage == "DONE":
+        current = 5
+    elif session.stage == "TWIN":
+        current = 4
+    else:
+        current = 3
+    slot.markdown(components.stepper(current, hinglish=state.language == "Hinglish"),
+                  unsafe_allow_html=True)
+
+
 def main() -> None:
     st.set_page_config(page_title="Ruko", layout="wide")
     state = st.session_state
@@ -187,6 +212,7 @@ def main() -> None:
     if state.tutor_state.language != state.language:
         state.tutor_state = state.tutor_state.model_copy(update={"language": state.language})
     teacher = st.sidebar.toggle("Teacher view")
+    effects = st.sidebar.toggle("Effects", value=True, key="ruko_effects")
     st.sidebar.button("Reset", on_click=reset)
 
     settings = load_settings()
@@ -196,7 +222,13 @@ def main() -> None:
     if settings.mock and not state.demo and state.photo is not None:
         st.sidebar.caption(text("Mock mode uses the demo reading.", "Mock mode demo reading use karta hai."))
 
-    st.title("Ruko")
+    components.inject_theme()
+    components.ghost_trail(enabled=effects, on_upload=state.photo is None)
+    if state.photo is None:
+        components.hero(text("Wait. Look at this line.", "Ruko. Is line ko dekho."))
+    else:
+        st.title("रुको")
+    progress = st.empty()
     upload_key = f"upload_{state.upload_id}"
     st.file_uploader(text("Upload a photo", "Photo upload karo"), type=["jpg", "jpeg", "png", "webp"],
                      key=upload_key, on_change=upload_changed, args=(upload_key,))
@@ -204,16 +236,19 @@ def main() -> None:
     demos[0].button("Aarav demo", on_click=use_demo)
     demos[1].button("Meena demo", on_click=use_demo)
     if state.photo is None:
+        show_progress(progress)
         return
 
-    rotations = st.columns(4)
-    for column, angle in zip(rotations, (0, 90, 180, 270)):
-        column.button(f"{angle}°", key=f"rotate_{angle}", disabled=angle == state.rotation,
-                      on_click=rotate, args=(angle,))
+    with st.container(key="ruko_rotation"):
+        rotations = st.columns(4)
+        for column, angle in zip(rotations, (0, 90, 180, 270)):
+            column.button(f"{angle}°", key=f"rotate_{angle}", disabled=angle == state.rotation,
+                          on_click=rotate, args=(angle,))
     if state.prepared is None:
         try:
             state.prepared = vision.prepare_image(state.photo, clockwise=state.rotation)
         except (OSError, ValueError, Image.DecompressionBombError):
+            show_progress(progress)
             st.warning(text("I couldn't open this photo.", "Photo nahi khul paaya."))
             st.button(text("Use demo instead", "Demo use karo"), on_click=use_demo)
             return
@@ -221,10 +256,20 @@ def main() -> None:
     photo_column, reading_column = st.columns(2)
     with reading_column:
         review_reading(settings)
-    with photo_column, Image.open(BytesIO(state.prepared)) as photo:
+    with photo_column:
         box = state.tutor_state.focus_bbox if state.confirmed else None
-        st.image(vision.draw_circle(photo, box), use_container_width=True)
+        marked = components.marked_photo(
+            state.prepared, box,
+            text("Handwriting photo. The red ellipse marks the line to review.",
+                 "Handwriting photo. Laal ghera check karne wali line dikhata hai."),
+        )
+        if marked is not None:
+            st.markdown(marked, unsafe_allow_html=True)
+        else:
+            with Image.open(BytesIO(state.prepared)) as photo:
+                st.image(vision.draw_circle(photo, box), use_container_width=True)
 
+    show_progress(progress)
     if teacher and state.confirmed:
         st.sidebar.caption("SymPy verdicts")
         st.sidebar.json(state.diagnosis.model_dump(), expanded=False)

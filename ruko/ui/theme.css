@@ -1,0 +1,343 @@
+@import url("https://fonts.googleapis.com/css2?family=Caveat:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Noto+Sans+Devanagari:wght@700;800&display=swap");
+
+:root {
+  --ruko-bg: #0b1324;
+  --ruko-panel: #141f34;
+  --ruko-raised: #1b2840;
+  --ruko-edge: #8c9dbb;
+  --ruko-text: #f5f3ee;
+  --ruko-muted: #becae0;
+  --ruko-amber: #ffd166;
+  --ruko-red: #ff5c5c;
+  --ruko-green: #6bcb77;
+  --ruko-sans: Inter, system-ui, sans-serif;
+  --ruko-hand: Caveat, "Segoe Print", "Bradley Hand", Georgia, serif;
+}
+
+[data-testid="stAppViewContainer"] {
+  color: var(--ruko-text);
+  background: radial-gradient(ellipse at 78% 4%, #192844 0%, var(--ruko-bg) 54%);
+}
+
+[data-testid="stHeader"] { background: #0b1324ee; }
+[data-testid="stSidebar"] { background: #10192b; }
+[data-testid="stMainBlockContainer"], [data-testid="stSidebar"] {
+  color: var(--ruko-text);
+  font-family: var(--ruko-sans);
+}
+
+[data-testid="stAppViewContainer"] :is(h1, h2, h3, h4, label, p, summary),
+[data-testid="stSidebar"] :is(label, p, button),
+[data-testid="stHeader"] button,
+[data-testid="stSidebarCollapsedControl"] button {
+  color: var(--ruko-text);
+}
+
+[data-testid="stAppViewContainer"] :is(button, input, textarea, [role="combobox"]) {
+  font-family: var(--ruko-sans);
+}
+
+[data-testid="stAppViewContainer"] :is(input, textarea, [role="combobox"]),
+[data-testid="stAppViewContainer"] [data-baseweb="select"] > div,
+[data-testid="stAppViewContainer"] [data-testid="stFileUploaderDropzone"],
+[data-testid="stChatInput"] [data-baseweb="textarea"] > div,
+[data-testid="stChatInput"] > div:first-child {
+  color: var(--ruko-text);
+  background-color: var(--ruko-panel);
+}
+
+[data-testid="stAppViewContainer"] :is(input, textarea)::placeholder { color: var(--ruko-muted); }
+[data-testid="stAppViewContainer"] [data-testid="stCaptionContainer"] p { color: var(--ruko-muted); }
+[data-baseweb="popover"] [role="listbox"],
+[data-baseweb="popover"] [role="option"] { color: var(--ruko-text); background: var(--ruko-panel); }
+[data-baseweb="popover"] [role="option"]:is(:hover, [aria-selected="true"]) {
+  background: var(--ruko-raised);
+}
+
+[data-testid="stAppViewContainer"] button:is([kind="secondary"], [kind="tertiary"]),
+[data-testid="stAppViewContainer"] [data-testid="stFileUploaderDropzone"] button,
+[data-testid="stSidebar"] button[kind="secondary"] {
+  color: var(--ruko-text);
+  background-color: var(--ruko-raised);
+  border-color: var(--ruko-edge);
+}
+
+[data-testid="stAppViewContainer"] button[kind="primary"] {
+  color: #151b27;
+  background-color: var(--ruko-amber);
+  border-color: var(--ruko-amber);
+}
+
+[data-testid="stAppViewContainer"] button[kind="primary"] p { color: #151b27; }
+[data-testid="stAppViewContainer"] button:disabled { opacity: .65; }
+[data-testid="stBottom"], [data-testid="stBottom"] > div { background: var(--ruko-bg); }
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] > p > strong:only-child {
+  display: inline-block;
+  padding: .2rem .6rem;
+  border: 1px solid var(--ruko-edge);
+  border-radius: 999px;
+  color: var(--ruko-amber);
+}
+[data-testid="stAppViewContainer"] :is(button, input, textarea, summary):focus-visible,
+[data-testid="stSidebar"] :is(button, input, [role="combobox"]):focus-visible {
+  outline: 2px solid var(--ruko-amber);
+  outline-offset: 3px;
+}
+
+.ruko-hero {
+  position: relative;
+  margin: 0 0 .5rem;
+  padding: clamp(2rem, 5vw, 4.5rem) clamp(1.25rem, 5vw, 4rem);
+  border: 1px solid #435571;
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 20% 10%, #2a3750, transparent 65%),
+    radial-gradient(ellipse at 89% 70%, #3c352f, transparent 42%),
+    #151f33;
+}
+
+.ruko-hero::after {
+  content: "";
+  position: absolute;
+  inset: .65rem;
+  border: 1px solid #ffd16635;
+  border-radius: 14px;
+  pointer-events: none;
+}
+
+[data-testid="stAppViewContainer"] .ruko-hero h1 {
+  margin: 0;
+  padding: 0;
+  color: var(--ruko-amber);
+  font: 800 clamp(4rem, 10vw, 8rem)/1.05 "Noto Sans Devanagari", var(--ruko-sans);
+}
+
+[data-testid="stAppViewContainer"] .ruko-hero p {
+  margin: .45rem 0 0;
+  font: 600 clamp(1.8rem, 4vw, 3rem)/1.1 var(--ruko-hand);
+}
+
+[data-testid="stMarkdownContainer"] .ruko-stepper {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  list-style: none;
+  padding: 0;
+  margin: .2rem 0 .45rem;
+}
+
+[data-testid="stMarkdownContainer"] .ruko-step {
+  padding: .4rem .7rem;
+  border: 1px solid #586984;
+  border-radius: 999px;
+  font-size: .83rem;
+  color: var(--ruko-muted);
+}
+
+[data-testid="stMarkdownContainer"] .ruko-step.is-complete { color: var(--ruko-green); }
+[data-testid="stMarkdownContainer"] .ruko-step[aria-current="step"] {
+  color: #151b27;
+  background: var(--ruko-amber);
+  border-color: var(--ruko-amber);
+  font-weight: 700;
+}
+
+[data-testid="stAlert"] [role="alert"] {
+  color: var(--ruko-text);
+  background: var(--ruko-panel);
+  border: 1px solid var(--ruko-edge);
+}
+
+[data-testid="stAlert"] [role="alert"] svg { color: var(--ruko-amber); }
+[data-testid="stVerticalBlock"] [data-testid="stExpander"] details { border-color: var(--ruko-edge); }
+
+/* Keep the actual text area and its editing affordances. */
+[class*="st-key-steps_"] textarea {
+  padding-top: 0;
+  line-height: 1.9rem;
+  background-image: repeating-linear-gradient(
+    to bottom, transparent 0, transparent calc(1.9rem - 1px), #7587a14a calc(1.9rem - 1px), #7587a14a 1.9rem
+  );
+}
+
+[data-testid="stMarkdownContainer"] .ruko-reading {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid #586984;
+  border-radius: 12px;
+  background: var(--ruko-panel);
+  overflow: hidden;
+}
+
+[data-testid="stMarkdownContainer"] .ruko-line {
+  display: grid;
+  grid-template-columns: 1.6rem minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: .55rem;
+  min-height: 2.5rem;
+  padding: .45rem .7rem;
+  border-bottom: 1px solid #7587a14a;
+}
+
+.ruko-line:last-child { border-bottom: 0; }
+.ruko-line-number { color: var(--ruko-muted); font-variant-numeric: tabular-nums; }
+.ruko-line-text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.ruko-line-status { color: var(--ruko-muted); font-size: .82rem; font-weight: 600; }
+.ruko-line.solid .ruko-line-status { color: var(--ruko-green); }
+.ruko-line.focus { box-shadow: inset 3px 0 var(--ruko-red); }
+.ruko-line.focus .ruko-line-status { color: #ff9a9a; }
+
+.ruko-photo { position: relative; }
+.ruko-photo img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 12px;
+}
+
+.ruko-photo svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.ruko-photo ellipse {
+  fill: none;
+  stroke: var(--ruko-red);
+  stroke-width: 4;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 1px #161c29);
+  stroke-dasharray: 1;
+  animation: ruko-draw 1s ease-out both;
+}
+
+@keyframes ruko-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ruko-photo ellipse { animation: none; }
+}
+
+[data-testid="stChatMessage"] {
+  background: transparent;
+  padding-inline: 0;
+}
+
+.ruko-bubble {
+  border: 1px solid #586984;
+  border-radius: 0 15px 15px 15px;
+  padding: .7rem .9rem;
+  width: fit-content;
+  max-width: 100%;
+  background: var(--ruko-panel);
+  color: var(--ruko-text);
+  overflow-wrap: anywhere;
+}
+
+.ruko-bubble--teacher { border-inline-start: 3px solid var(--ruko-amber); }
+.ruko-bubble--student {
+  margin-left: auto;
+  border-radius: 15px 0 15px 15px;
+  background: var(--ruko-raised);
+}
+
+.ruko-bubble p { margin: 0; white-space: pre-wrap; }
+.ruko-bubble p + p { margin-top: .18rem; }
+
+.ruko-hints {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  color: var(--ruko-muted);
+  font-size: .9rem;
+  font-weight: 600;
+}
+
+.ruko-hints i {
+  display: inline-block;
+  width: .65rem;
+  height: .65rem;
+  margin-inline: .15rem;
+  border: 1px solid var(--ruko-edge);
+  border-radius: 50%;
+}
+
+.ruko-hints i.filled { background: var(--ruko-amber); border-color: var(--ruko-amber); }
+[data-testid="stMarkdownContainer"] .ruko-stars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .45rem;
+  list-style: none;
+  padding: 0;
+  margin: .3rem 0;
+}
+
+[data-testid="stMarkdownContainer"] .ruko-stars li {
+  padding: .35rem .7rem;
+  border: 1px solid #927244;
+  border-radius: 999px;
+  color: var(--ruko-amber);
+  background: #322819;
+  font-size: .85rem;
+  font-weight: 600;
+}
+
+.ruko-notebook {
+  --ruko-paper: #f9efd9;
+  --ruko-ink: #253149;
+  color: var(--ruko-ink);
+  background:
+    linear-gradient(90deg, transparent 1.2rem, #ac474c 1.2rem, #ac474c calc(1.2rem + 1px), transparent calc(1.2rem + 1px)),
+    repeating-linear-gradient(var(--ruko-paper) 0, var(--ruko-paper) calc(1.85rem - 1px), #c3b69c calc(1.85rem - 1px), #c3b69c 1.85rem);
+  border-radius: 10px;
+  padding: 1rem 1.05rem 1.12rem 1.85rem;
+}
+
+.ruko-notebook dl { margin: 0 0 1rem; }
+.ruko-notebook dt {
+  margin-top: .6rem;
+  color: #4d4140;
+  font: 700 .82rem/1.25 var(--ruko-sans);
+}
+
+.ruko-notebook dd {
+  margin: .15rem 0 .65rem;
+  font: 700 1.55rem/1.19 var(--ruko-hand);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="stMarkdownContainer"] .ruko-notebook .ruko-stars li { color: #513811; background: #fff3ce; }
+
+@media (max-width: 767px) {
+  [data-testid="stMainBlockContainer"] { padding-inline: .85rem; }
+  [data-testid="stHorizontalBlock"] { flex-direction: column; gap: .75rem; }
+  [data-testid="stHorizontalBlock"] > [data-testid="stColumn"] {
+    width: 100% !important;
+    min-width: 0 !important;
+    flex: 1 1 auto !important;
+  }
+
+  /* Rotations stay on one row while the photo, reading and forms stack. */
+  .st-key-ruko_rotation [data-testid="stHorizontalBlock"] {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .35rem;
+  }
+
+  [data-testid="stAppViewContainer"] :is(button, summary, [role="combobox"]),
+  [data-testid="stSidebar"] :is(button, [role="combobox"], [data-testid="stToggle"]),
+  [data-testid="stHeader"] button {
+    min-height: 44px;
+  }
+
+  [data-testid="stAppViewContainer"] button { min-width: 44px; }
+  [data-testid="stChatInput"] textarea { min-height: 44px; }
+  [data-testid="stImage"] img { width: 100%; height: auto; }
+  [data-testid="stMarkdownContainer"] .ruko-step { padding: .33rem .55rem; font-size: .78rem; }
+}

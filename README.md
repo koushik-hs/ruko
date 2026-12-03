@@ -1,6 +1,40 @@
 # Ruko
 
-Ruko's deterministic checker reviews handwritten steps for one-variable linear and quadratic equations over the real numbers. It uses SymPy to compute exact solution sets and keeps the original equation's roots out of the serialized diagnosis.
+Ruko is a bilingual tutor for handwritten one-variable linear and quadratic equations over the real numbers. A student confirms the photo transcription, gets help with the first line that needs attention, and tries a new equation before saving a Mistake Notebook entry.
+
+## Setup
+
+Run these commands from the project root in PowerShell with Python 3.11 or newer installed.
+
+```powershell
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -m streamlit run app.py
+```
+
+The default configuration uses mock mode. **Aarav demo** and **Meena demo** open the same photo and shared transcription fixture. Choose **Read photo**, confirm the reading, and type the replies yourself. Mock vision requires no Gemini credentials. Google Fonts are optional browser requests, with local fallback fonts.
+
+To read an uploaded photo with Gemini, set `RUKO_MOCK=0` in `.env`, add `GEMINI_API_KEY`, and set `GEMINI_MODEL` to a model available to your account. The sidebar shows the active mode. The demo buttons use the shared mock reading in either mode.
+
+## Architecture
+
+```text
+Photo → prepare image → Gemini transcription or mock fixture
+      → original reading + editable copy → confirmation
+      → SymPy checker → misconception detector → tutoring session
+      → verified correction → reflection and habit → twin → notebook
+```
+
+`app.py` renders controls and keeps one tutoring session per browser session. `vision.py` prepares the image and preserves the OCR separately from edits. `checker.py` finds mathematical evidence. `misconceptions.py` identifies likely patterns and builds a twin equation. `tutor.py` selects the next message and `leak_guard.py` checks it before display. Tutor replies and scoring run without an LLM.
+
+## Tutoring policy
+
+The four detectors cover a dropped sign on `b`, an incorrect discriminant, a missing `±` branch, and division applied to only part of a numerator. Ambiguous or unsupported cases use `unknown` and get a clarification prompt.
+
+The confusion score is a heuristic for choosing an amount of help. It ranges from 0 to 8. A hint request or a new mathematical error adds 1, uncertainty or a repeated error adds 2, and three consecutive unrecognized replies add 1. Verified progress subtracts 2. The tutor climbs one level at a time through pointing, asking a question, checking a substitution, trying a smaller problem, and showing the setup.
+
+L4 deliberately gives a near-answer. It can show the corrected unevaluated formula and leave the simplification to the student. The leak guard checks familiar direct root disclosures in English and Hinglish, including a single root or an equivalent numeric form. It allows the exact template-generated L4 line and uses plain fallback guidance if a message is flagged. Unusual wording and indirect mathematical disclosures can evade these focused patterns. During practice, the guarded values are the twin’s roots.
 
 ## Checker behavior
 
@@ -19,6 +53,12 @@ Ruko's deterministic checker reviews handwritten steps for one-variable linear a
 ## Tests
 
 With the project requirements installed in Python 3.11 or newer, run `python -m pytest -q` from the project root. The automated tests run without live Gemini requests.
+
+Stage B offline verification recorded **144 passed, 1 skipped**. The skipped test is the opt-in Gemini call. The suite includes Streamlit AppTest coverage of the demo, transcription edits, the substitution form, language changes, the twin, and the notebook.
+
+Headless Chrome verified the hero, stepper, photo ellipse, hint dots, notebook text download, mobile stacking at 390px, and a 44px demo button. It also verified one cursor canvas across reruns, idle fade, the Effects toggle, the pixel-ratio cap, reduced motion, and emulated touch suppression. The main palette text pairs passed the 4.5:1 contrast check. Physical phones, other browser engines, live OCR through the UI, and a full accessibility audit remain unverified.
+
+Run `python scripts/print_journey.py` to print the Aarav and Meena simulations in English and Hinglish. See [DEMO.md](DEMO.md) for the five-minute walkthrough.
 
 ## Trying a handwriting photo
 
@@ -48,3 +88,9 @@ $env:RUKO_LIVE_TEST = "1"
 .\.venv\Scripts\python.exe -m pytest -q -m live
 Remove-Item Env:RUKO_LIVE_TEST
 ```
+
+## Demo and credits
+
+Demo video link pending recording.
+
+Built with Codex and Gemini. The optional canvas trail was inspired by [Ghost Cursor from React Bits](https://reactbits.dev/animations/ghost-cursor). Inter, Caveat, and Noto Sans Devanagari are served by Google Fonts.
