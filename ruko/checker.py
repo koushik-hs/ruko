@@ -79,7 +79,20 @@ def _equation(text: str, variable: Symbol) -> Expr:
     return difference
 
 
-def _step_values(step: Step, variable: Symbol) -> Set:
+def parse_problem(text: str) -> Poly:
+    problem = _normalize(text)
+    # A single original unknown anchors comparisons throughout the attempt.
+    name, = set(re.findall(r"\b[A-Za-z]\b", problem))
+    variable = Symbol(name, real=True)
+    polynomial = Poly(_equation(problem, variable), variable)
+    if polynomial.degree() not in (1, 2) or not all(
+        term.is_real is True for term in polynomial.all_coeffs()
+    ):
+        raise ValueError("Expected a linear or quadratic equation with real coefficients")
+    return polynomial
+
+
+def step_values(step: Step, variable: Symbol) -> Set:
     # Prefer a fuller equality chain so normalization cannot hide a written claim.
     raw_has_more_equalities = step.raw_text.count("=") > step.sympy_text.count("=")
     text = _normalize(step.raw_text if raw_has_more_equalities else step.sympy_text)
@@ -106,7 +119,7 @@ def _step_values(step: Step, variable: Symbol) -> Set:
     return values
 
 
-def _auxiliary_text(step: Step, variable: Symbol) -> str | None:
+def auxiliary_text(step: Step, variable: Symbol) -> str | None:
     raw = _AUXILIARY_ASSIGNMENT.match(step.raw_text)
     if raw and raw[1] != variable.name:
         return step.raw_text
@@ -118,27 +131,31 @@ def _auxiliary_text(step: Step, variable: Symbol) -> str | None:
     return None
 
 
+def auxiliary_values(text: str, coefficients: dict[str, Expr]) -> list[tuple[str, Expr]]:
+    values = []
+    text = re.sub(r"(?<=[abc])(?=[abc])", "*", _normalize(text))
+    for assignment in text.split(","):
+        name, *links = (part.strip() for part in assignment.split("="))
+        if name not in {"a", "b", "c", "D"} or not links:
+            raise ValueError("Expected a coefficient or discriminant assignment")
+        # Compare every link, and exclude the target so a line such as D = D proves nothing.
+        known = {key: value for key, value in coefficients.items() if key != name}
+        for link in links:
+            values.append((name, _expression(link, known)))
+    return values
+
+
 def _auxiliary_verdict(text: str, coefficients: dict[str, Expr]) -> StepVerdict:
     if not coefficients:
         return "unverified"
     # Use the original coefficients so a mistaken assignment cannot redefine the problem.
     a, b, c = (coefficients[name] for name in "abc")
     expected = {**coefficients, "D": b**2 - 4*a*c}
-    text = re.sub(r"(?<=[abc])(?=[abc])", "*", _normalize(text))
-    correct = True
-    for assignment in text.split(","):
-        name, *links = (part.strip() for part in assignment.split("="))
-        if name not in expected or not links:
-            return "unverified"
-        # Compare every link, and exclude the target so a line such as D = D proves nothing.
-        known = {key: value for key, value in coefficients.items() if key != name}
-        for link in links:
-            if simplify(_expression(link, known) - expected[name]) != 0:
-                correct = False
+    correct = all(simplify(value - expected[name]) == 0 for name, value in auxiliary_values(text, coefficients))
     return "ok" if correct else "wrong"
 
 
-def _same_values(first: Set, second: Set) -> bool:
+def same_values(first: Set, second: Set) -> bool:
     if first == second:
         return True
     if isinstance(first, FiniteSet) and isinstance(second, FiniteSet):
@@ -152,16 +169,10 @@ def _same_values(first: Set, second: Set) -> bool:
 def diagnose(transcription: Transcription) -> Diagnosis:
     diagnosis = Diagnosis()
     try:
-        problem = _normalize(transcription.problem_sympy)
-        variables = set(re.findall(r"\b[A-Za-z]\b", problem))
-        # A single original unknown anchors comparisons throughout the attempt.
-        name, = variables
-        variable = Symbol(name, real=True)
-        original = _equation(problem, variable)
-        polynomial = Poly(original, variable)
+        polynomial = parse_problem(transcription.problem_sympy)
+        variable = polynomial.gen
+        original = polynomial.as_expr()
         terms = polynomial.all_coeffs()
-        if polynomial.degree() not in (1, 2) or not all(term.is_real is True for term in terms):
-            raise ValueError("Expected a linear or quadratic equation with real coefficients")
         roots = solveset(original, variable, domain=S.Reals)
     except _PARSE_ERRORS:
         diagnosis.step_verdicts = ["unverified"] * len(transcription.steps)
@@ -180,15 +191,15 @@ def diagnose(transcription: Transcription) -> Diagnosis:
         verdict: StepVerdict = "unverified"
         local_equivalence = None
         try:
-            auxiliary = _auxiliary_text(step, variable)
+            auxiliary = auxiliary_text(step, variable)
             if auxiliary is not None:
                 verdict = _auxiliary_verdict(auxiliary, coefficients)
             else:
-                values = _step_values(step, variable)
+                values = step_values(step, variable)
                 # Adjacent equations can agree after an error. Use the original for the verdict.
                 if previous is not None:
-                    local_equivalence = _same_values(values, previous)
-                correct = _same_values(values, roots)
+                    local_equivalence = same_values(values, previous)
+                correct = same_values(values, roots)
                 is_final_answer = position == len(transcription.steps) - 1 and step.kind == "answer"
                 if correct and is_final_answer and isinstance(values, FiniteSet):
                     # Substitution also verifies each member of a complete final set.
@@ -211,4 +222,12 @@ def diagnose(transcription: Transcription) -> Diagnosis:
             diagnosis.correct_prefix_count += 1
         diagnosis.step_verdicts.append(verdict)
         diagnosis.local_equivalence.append(local_equivalence)
+
+    if diagnosis.first_wrong_idx is not None and not diagnosis.needs_transcription_confirmation:
+        # The classifier reuses the checker, so import it after all verdicts are decided.
+        from ruko.misconceptions import detect
+
+        position = diagnosis.correct_prefix_count
+        previous_step = transcription.steps[position - 1] if position else None
+        diagnosis.misconception_tag = detect(polynomial, previous_step, transcription.steps[position])
     return diagnosis

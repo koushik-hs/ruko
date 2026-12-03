@@ -1,0 +1,57 @@
+[
+  {
+    "tag": "sign_of_b_dropped",
+    "title": {"English": "Sign of b", "Hinglish": "b ka sign"},
+    "root_cause": {"English": "The formula uses -b. A negative b changes sign there.", "Hinglish": "Formula mein -b hai. Negative b ka sign yahan badalta hai."},
+    "habit": {"English": "Write b in brackets before replacing -b.", "Hinglish": "-b mein value rakhne se pehle b ko brackets mein likho."},
+    "guiding_question": {"English": "What happens to the sign when you put b into -b?", "Hinglish": "-b mein b ki value rakhoge toh sign kya hoga?"},
+    "selfcheck_prompt": {"English": "Try one value in the original equation. Do you get 0?", "Hinglish": "Ek value original equation mein rakho. Kya 0 milta hai?"},
+    "subproblems": [
+      {"question": {"English": "What is b in x² - 5x + 6 = 0?", "Hinglish": "x² - 5x + 6 = 0 mein b kya hai?"}, "accepted_answer": "-5"}
+    ]
+  },
+  {
+    "tag": "wrong_discriminant",
+    "title": {"English": "Discriminant", "Hinglish": "Discriminant"},
+    "root_cause": {"English": "A slip in b² or 4ac changes the value under the square root.", "Hinglish": "b² ya 4ac mein slip se square root ke andar ki value badalti hai."},
+    "habit": {"English": "Work out b² and 4ac on separate lines.", "Hinglish": "b² aur 4ac alag lines par nikalo."},
+    "guiding_question": {"English": "What are the two terms in b² - 4ac?", "Hinglish": "b² - 4ac ke dono terms kya hain?"},
+    "selfcheck_prompt": {"English": "Recalculate what goes under the square root.", "Hinglish": "Square root ke andar ki value dobara nikalo."},
+    "subproblems": [
+      {"question": {"English": "If a = 2 and c = 3, what is 4ac?", "Hinglish": "Agar a = 2 aur c = 3, toh 4ac kya hai?"}, "accepted_answer": "24"}
+    ]
+  },
+  {
+    "tag": "forgot_plus_minus",
+    "title": {"English": "One branch is missing", "Hinglish": "Ek branch chhoot gayi"},
+    "root_cause": {"English": "The ± asks for two calculations when the square root is positive.", "Hinglish": "Square root positive ho toh ± ke liye do calculations hoti hain."},
+    "habit": {"English": "Write a + line and a - line.", "Hinglish": "Ek + line aur ek - line likho."},
+    "guiding_question": {"English": "Which sign from ± have you used so far?", "Hinglish": "± mein se ab tak kaunsa sign use kiya?"},
+    "selfcheck_prompt": {"English": "Try the other sign and check it in the original equation.", "Hinglish": "Doosra sign try karke original equation mein check karo."},
+    "subproblems": [
+      {"question": {"English": "How many values does 4 ± 1 give?", "Hinglish": "4 ± 1 se kitni values milti hain?"}, "accepted_answer": "2"}
+    ]
+  },
+  {
+    "tag": "divide_only_part_of_numerator",
+    "title": {"English": "Dividing the numerator", "Hinglish": "Numerator ko divide karna"},
+    "root_cause": {"English": "The fraction bar covers both terms in the numerator.", "Hinglish": "Fraction bar numerator ke dono terms par lagti hai."},
+    "habit": {"English": "Put brackets around the whole numerator.", "Hinglish": "Poore numerator ko brackets mein rakho."},
+    "guiding_question": {"English": "Which terms are above the fraction bar?", "Hinglish": "Fraction bar ke upar kaunse terms hain?"},
+    "selfcheck_prompt": {"English": "Try one result in the original equation. Does it fit?", "Hinglish": "Ek result original equation mein rakho. Kya woh fit hota hai?"},
+    "subproblems": [
+      {"question": {"English": "What is (8 + 4)/2?", "Hinglish": "(8 + 4)/2 kya hai?"}, "accepted_answer": "6"}
+    ]
+  },
+  {
+    "tag": "unknown",
+    "title": {"English": "Check this line", "Hinglish": "Yeh line check karo"},
+    "root_cause": {"English": "The cause is unclear from the written steps.", "Hinglish": "Likhi hui steps se wajah clear nahi hai."},
+    "habit": {"English": "Write one operation per line.", "Hinglish": "Har line par ek operation likho."},
+    "guiding_question": {"English": "What changed between these two lines?", "Hinglish": "In dono lines ke beech kya badla?"},
+    "selfcheck_prompt": {"English": "Try your result in the original equation.", "Hinglish": "Apna result original equation mein rakhkar dekho."},
+    "subproblems": [
+      {"question": {"English": "What is 2x when x = 3?", "Hinglish": "Agar x = 3, toh 2x kya hai?"}, "accepted_answer": "6"}
+    ]
+  }
+]
