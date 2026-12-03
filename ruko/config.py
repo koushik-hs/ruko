@@ -22,7 +22,8 @@ def load_settings() -> Settings:
     # Environment variables take precedence, so a test can force mock mode.
     values = {**dotenv_values(PROJECT_ROOT / ".env"), **environ}
     return Settings(
-        mock=values.get("RUKO_MOCK") == "1",
+        # A process-level test switch keeps old development .env files from masking live failures.
+        mock=environ.get("RUKO_MOCK") == "1",
         gemini_model=values.get("GEMINI_MODEL") or None,
         gemini_api_key=values.get("GEMINI_API_KEY") or None,
     )

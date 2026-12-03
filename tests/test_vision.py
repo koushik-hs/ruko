@@ -35,7 +35,17 @@ def test_mock_transcription_is_the_shared_fixture(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setenv("RUKO_MOCK", "1")
     monkeypatch.setattr(llm, "_request_json", lambda *args: pytest.fail("Unexpected live call"))
     expected = Transcription.model_validate_json((DEMO_DIR / "sign_of_b_dropped.json").read_bytes())
-    assert vision.transcribe(b"mock photo") == expected
+    assert vision.transcribe((DEMO_DIR / "sign_of_b_dropped.jpg").read_bytes()) == expected
+
+
+def test_parseable_auxiliary_step_counts_as_work_even_when_calculation_needs_attention():
+    reading = Transcription.model_validate_json((DEMO_DIR / "sign_of_b_dropped.json").read_bytes())
+    line = reading.steps[0]
+    line.raw_text = line.sympy_text = "D = 25 - 24 = 9"
+    reading.steps = [line]
+    assert vision.usable_attempt(reading)
+    line.raw_text = line.sympy_text = "D = ???"
+    assert not vision.usable_attempt(reading)
 
 
 def test_transcription_prepares_photo_caches_and_keeps_mistakes(
@@ -65,6 +75,7 @@ def test_transcription_prepares_photo_caches_and_keeps_mistakes(
             assert sent.getpixel((400, 200))[0] < 10
             assert sent.getpixel((400, 1400))[0] > 245
         return json.dumps({
+            "is_math_attempt": True,
             "problem_text": "Solve x² − 5x + 6 = 0.",
             "problem_equation": "x² − 5x + 6 = 0",
             "steps": [
@@ -78,7 +89,7 @@ def test_transcription_prepares_photo_caches_and_keeps_mistakes(
     monkeypatch.setattr(llm, "_request_json", request)
     settings = Settings(gemini_model="test-model", gemini_api_key="unused")
     result = vision.transcribe(photo.getvalue(), settings=settings)
-    assert vision.transcribe(photo.getvalue(), settings=settings) == result
+    assert vision.transcribe(photo.getvalue(), settings=settings) == result.model_copy(update={"from_cache": True})
     assert calls == [0]
     assert result.problem_sympy == "x**2 - 5*x + 6 = 0"
     assert result.confidence == 0.72
@@ -132,6 +143,7 @@ def test_prepare_upright_portrait_and_landscape(original, expected) -> None:
 
 def _reading(raw_step: str = "x = (−5 ± √1)/2", bbox=None) -> dict:
     return {
+        "is_math_attempt": True,
         "problem_text": "x² − 5x + 6 = 0",
         "problem_equation": "x² − 5x + 6 = 0",
         "steps": [{"raw_text": raw_step, "kind": "answer", "bbox": bbox}],
@@ -172,14 +184,15 @@ def test_cache_partitions_requests_and_supports_fresh_validation(
     assert len(calls) == 6
     vision.transcribe_prepared(first, settings=settings, cache=False)
     assert len(calls) == 7
-    vision.transcribe_prepared(first, settings=Settings(mock=True))
+    with pytest.raises(vision.NoCannedReading, match="No canned reading for this image"):
+        vision.transcribe_prepared(first, settings=Settings(mock=True))
     vision.transcribe_prepared(first, settings=settings)
     assert len(calls) == 7
 
 
 @pytest.mark.parametrize("bad_response", [
     "not JSON", "{}", '{"steps":[],"problem_text":"x=1","problem_equation":"x=1","confidence":0.9}',
-    json.dumps(_reading(" ")),
+    json.dumps({**_reading(), "steps": [{"raw_text": None, "kind": "answer"}]}),
 ])
 def test_incomplete_responses_do_not_poison_vision_cache(
     bad_response: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
@@ -192,7 +205,7 @@ def test_incomplete_responses_do_not_poison_vision_cache(
         vision.transcribe_prepared(b"prepared", settings=settings)
     assert not list(tmp_path.iterdir())
     result = vision.transcribe_prepared(b"prepared", settings=settings)
-    assert vision.transcribe_prepared(b"prepared", settings=settings) == result
+    assert vision.transcribe_prepared(b"prepared", settings=settings) == result.model_copy(update={"from_cache": True})
     assert result.steps[0].bbox is None
     assert diagnose(result).misconception_tag == "sign_of_b_dropped"
 

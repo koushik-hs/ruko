@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ruko.checker import diagnose
 from ruko.config import CACHE_DIR, load_settings
 from ruko.llm import LLMError
-from ruko.vision import draw_circle, prepare_image, transcribe_prepared
+from ruko.vision import UNUSABLE_MESSAGE, draw_circle, prepare_image, transcribe_prepared, usable_attempt
 
 
 def main() -> int:
@@ -31,6 +31,9 @@ def main() -> int:
     try:
         prepared = prepare_image(args.photo.read_bytes(), clockwise=args.rotate)
         transcription = transcribe_prepared(prepared, settings=settings, cache=not args.no_cache)
+        if not usable_attempt(transcription):
+            print(json.dumps({"review_transcription": True, "message": UNUSABLE_MESSAGE}))
+            return 2
         diagnosis = diagnose(transcription)
         wrong_line = next(
             (step for step, verdict in zip(transcription.steps, diagnosis.step_verdicts)

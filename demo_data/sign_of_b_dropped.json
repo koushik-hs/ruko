@@ -1,4 +1,5 @@
 {
+  "is_math_attempt": true,
   "problem_text": "Solve x² − 5x + 6 = 0.",
   "problem_sympy": "x**2 - 5*x + 6 = 0",
   "steps": [

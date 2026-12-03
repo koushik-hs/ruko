@@ -1,0 +1,38 @@
+{
+  "is_math_attempt": true,
+  "problem_text": "x² − 5x + 6 = 0",
+  "problem_sympy": "x**2 - 5*x + 6 = 0",
+  "steps": [
+    {
+      "idx": 1,
+      "raw_text": "x² − 5x + 6 = 0",
+      "sympy_text": "x**2 - 5*x + 6 = 0",
+      "kind": "equation"
+    },
+    {
+      "idx": 2,
+      "raw_text": "a = 1, b = −5, c = 6",
+      "sympy_text": "a = 1, b = -5, c = 6",
+      "kind": "equation"
+    },
+    {
+      "idx": 3,
+      "raw_text": "D = b² − 4ac",
+      "sympy_text": "D = b**2 - 4*a*c",
+      "kind": "equation"
+    },
+    {
+      "idx": 4,
+      "raw_text": "D = 25 + 24 = 49",
+      "sympy_text": "D = 25 + 24 = 49",
+      "kind": "equation"
+    },
+    {
+      "idx": 5,
+      "raw_text": "x = (5 ± √49)/2",
+      "sympy_text": "x = (5 ± sqrt(49))/2",
+      "kind": "answer"
+    }
+  ],
+  "confidence": 0.94
+}

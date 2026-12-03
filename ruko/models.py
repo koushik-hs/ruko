@@ -44,6 +44,10 @@ class Step(BaseModel):
 
 
 class Transcription(BaseModel):
+    from_cache: bool = False
+    problem_reconstructed: bool = False
+    # Older stored transcriptions predate the photo guard. Live OCR requires an explicit flag.
+    is_math_attempt: bool = True
     problem_text: str
     problem_sympy: str
     steps: list[Step]

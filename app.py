@@ -1,18 +1,19 @@
 """Streamlit controls for the Ruko vision, checker, and tutor APIs."""
 
-from dataclasses import replace
-from io import BytesIO
-
 import streamlit as st
+from decimal import Decimal
 from PIL import Image
 
 from ruko import checker, tutor, vision
 from ruko.config import DEMO_DIR, Settings, load_settings
-from ruko.llm import LLMError
 from ruko.models import TutorState
 from ruko.ui import components
 
-DEMO_PHOTO = DEMO_DIR / "sign_of_b_dropped.jpg"
+DEMOS = (
+    ("Formula working", "Formula ki working", "sign_of_b_dropped.jpg", 0),
+    ("Discriminant working", "Discriminant ki working", "wrong_discriminant.jpg", 0),
+    ("Root branches", "Roots ki branches", "sample_handwriting.jpg", 270),
+)
 
 
 def text(english: str, hinglish: str) -> str:
@@ -22,7 +23,7 @@ def text(english: str, hinglish: str) -> str:
 def clear_diagnosis() -> None:
     st.session_state.update(
         confirmed=False, diagnosis=None, tutor_state=TutorState(language=st.session_state.language),
-        chat=[],
+        chat=[], checkpoints={},
     )
 
 
@@ -30,12 +31,13 @@ def clear_reading() -> None:
     clear_diagnosis()
     st.session_state.update(
         prepared=None, original_ocr=None, edited_reading=None, editor_content=None, read_failed=False,
+        original_usable=False, edited_usable=False,
     )
     st.session_state.reading_id += 1
 
 
-def select_photo(photo: bytes | None, *, demo: bool = False) -> None:
-    st.session_state.update(photo=photo, demo=demo, rotation=0)
+def select_photo(photo: bytes | None, *, demo: str | None = None, angle: int = 0) -> None:
+    st.session_state.update(photo=photo, demo=demo, rotation=angle)
     clear_reading()
 
 
@@ -44,9 +46,9 @@ def upload_changed(key: str) -> None:
     select_photo(upload.getvalue() if upload is not None else None)
 
 
-def use_demo() -> None:
+def use_demo(filename: str, angle: int) -> None:
     st.session_state.upload_id += 1
-    select_photo(DEMO_PHOTO.read_bytes(), demo=True)
+    select_photo((DEMO_DIR / filename).read_bytes(), demo=filename, angle=angle)
 
 
 def reset() -> None:
@@ -63,55 +65,89 @@ def read_photo(settings: Settings) -> None:
     state = st.session_state
     try:
         with st.spinner(text("Reading the handwriting…", "Handwriting padh rahe hain…")):
-            state.original_ocr = vision.transcribe_prepared(state.prepared, settings=settings)
-    except LLMError:
+            state.original_ocr = vision.transcribe(state.prepared, prepared=True, settings=settings)
+    except vision.NoCannedReading:
+        state.read_failed = "no_fixture"
+        return
+    except Exception:
+        # Keep provider/SDK exception text and credentials out of the student interface.
         state.read_failed = True
         return
+    state.original_usable = vision.usable_attempt(state.original_ocr)
     state.read_failed = False
+
+
+def unreadable_notice() -> None:
+    st.warning(text(vision.UNUSABLE_MESSAGE,
+                    "Is photo mein maths ka sawaal aur tumhari working saaf nahi dikh rahi. Dono ki clear photo upload karo."))
+
+
+def begin_lesson() -> None:
+    state = st.session_state
+    state.diagnosis = checker.diagnose(state.edited_reading)
+    messages, state.tutor_state = tutor.start(state.edited_reading, language=state.language)
+    state.confirmed = True
+    state.chat = [("assistant", messages)]
 
 
 def review_reading(settings: Settings) -> None:
     state = st.session_state
     if state.original_ocr is None:
-        if st.button(text("Read photo", "Photo padho"), type="primary"):
-            read_photo(settings)
-            if state.original_ocr is not None:
-                st.rerun()
+        if state.read_failed == "no_fixture":
+            st.warning("No canned reading for this image")
+            return
         if state.read_failed:
-            st.warning(text("I couldn't read this photo. Check your Gemini setup or try the demo.",
-                            "Photo nahi padh paaya. Gemini setup check karo ya demo try karo."))
-            st.button(text("Use demo instead", "Demo use karo"), on_click=use_demo)
+            st.warning(text("This photo couldn't be read. In the project's .env file, set GEMINI_API_KEY and GEMINI_MODEL. Check your connection and quota, then retry.",
+                            "Photo nahi padh paaye. Project ki .env file mein GEMINI_API_KEY aur GEMINI_MODEL set karo. Connection aur quota check karke retry karo."))
+            request = st.button(text("Retry", "Dobara try karo"), type="primary")
+        else:
+            request = bool(state.demo) or st.button(text("Read photo", "Photo padho"), type="primary")
+        if request:
+            read_photo(settings)
+            st.rerun()
+        return
+    if not state.original_usable:
+        unreadable_notice()
         return
 
     original = state.original_ocr
-    default_lines = "\n".join(step.raw_text for step in original.steps)
-    draft_equation, draft_lines = state.editor_content or (original.problem_sympy, default_lines)
+    shown_equation = components.display_math(original.problem_sympy)
+    shown_lines = [components.display_math(step.raw_text) for step in original.steps]
+    draft_equation, draft_lines = state.editor_content or (shown_equation, "\n".join(shown_lines))
     st.subheader(text("Did I read this right?", "Kya maine sahi padha?"))
+    if original.problem_reconstructed:
+        st.info(text("The question wasn't in your photo, so I built it from a, b, c. Please check it.",
+                     "Photo mein sawaal nahi tha. Maine a, b, c se banaya hai. Please check karo."))
     equation = st.text_input(text("Problem equation", "Problem ki equation"),
                              value=draft_equation, key=f"equation_{state.reading_id}")
     lines = st.text_area(text("Steps, one per line", "Steps, har line par ek"),
                          value=draft_lines, height=135, key=f"steps_{state.reading_id}")
-    with st.expander(text("Original photo reading", "Photo ki original reading")):
-        st.text(original.problem_text)
-        st.text(default_lines)
-        st.caption(f"OCR confidence {original.confidence:.0%}")
-
     if state.editor_content != (equation, lines):
         is_edit = state.editor_content is not None
         clear_diagnosis()
         state.editor_content = (equation, lines)
+        # Typesetting for display alone is not an edit and must preserve original line boxes.
+        entered = lines.split("\n")
+        raw_lines = [s.raw_text for s in original.steps] if entered == shown_lines else entered
         state.edited_reading = vision.revise_transcription(
-            original, equation, lines.split("\n"),
-            trust_boxes=not settings.mock or (state.demo and state.rotation == 0),
+            original, original.problem_sympy if equation == shown_equation else equation, raw_lines,
         )
-        if is_edit:
+        state.edited_usable = vision.usable_attempt(state.edited_reading)
+        if is_edit and state.edited_usable:
             state.diagnosis = checker.diagnose(state.edited_reading)
+    if not state.edited_usable:
+        unreadable_notice()
+        return
+
+    with st.expander(text("Original photo reading", "Photo ki original reading")):
+        st.text(components.display_math(original.problem_text))
+        st.text("\n".join(shown_lines))
+    percent = (Decimal(str(original.confidence)) * 100).normalize()
+    source = text(" · from earlier reading", " · pehle ki reading se") if original.from_cache else ""
+    st.caption(f"OCR confidence {percent:f}%{source}")
 
     if st.button(text("Confirm", "Confirm karo"), type="primary", disabled=state.confirmed):
-        state.diagnosis = checker.diagnose(state.edited_reading)
-        messages, state.tutor_state = tutor.start(state.edited_reading, language=state.language)
-        state.confirmed = True
-        state.chat = [("assistant", messages)]
+        begin_lesson()
         st.rerun()
 
     if not state.confirmed:
@@ -151,11 +187,10 @@ def tutoring() -> None:
     if session.stage == "HINTING":
         st.markdown(components.hint_dots(session.hint_level, hinglish=hinglish), unsafe_allow_html=True)
     for role, messages in state.chat:
-        with st.chat_message(role):
-            st.markdown(components.chat_bubble(role, messages), unsafe_allow_html=True)
-    stars = components.star_chips(session.praise_log, hinglish=hinglish)
-    if stars and session.stage != "DONE":
-        st.markdown(stars, unsafe_allow_html=True)
+        st.markdown(components.chat_bubble(role, messages), unsafe_allow_html=True)
+    notes = components.praise_notes(session.praise_log, hinglish=hinglish)
+    if notes and session.stage != "DONE":
+        st.markdown(notes, unsafe_allow_html=True)
     if session.stage == "DONE":
         for index, note in enumerate(session.mistake_notebook):
             with st.container(border=True):
@@ -183,6 +218,27 @@ def tutoring() -> None:
         submit_reply(reply)
 
 
+def revisit(index: int) -> None:
+    state = st.session_state
+    if index == 0:
+        reset()
+        return
+    if index == 1:
+        clear_diagnosis()
+        return
+    # Rebuild from the confirmed reading and just the replies needed to enter this stage.
+    # This discards later hints, praise and notebook entries without bypassing verification.
+    boundary = state.checkpoints[index]
+    replies = [messages[0] for role, messages in state.chat[:boundary] if role == "user"]
+    earlier = {i: end for i, end in state.checkpoints.items() if i < index}
+    clear_diagnosis()
+    begin_lesson()
+    for reply in replies:
+        messages, state.tutor_state = tutor.handle(state.tutor_state, reply)
+        state.chat.extend([("user", [reply]), ("assistant", messages)])
+    state.checkpoints = earlier
+
+
 def show_progress(slot) -> None:
     state = st.session_state
     session = state.tutor_state
@@ -198,8 +254,41 @@ def show_progress(slot) -> None:
         current = 4
     else:
         current = 3
-    slot.markdown(components.stepper(current, hinglish=state.language == "Hinglish"),
-                  unsafe_allow_html=True)
+    state.checkpoints.setdefault(current, len(state.chat))
+    with slot.container(key="breadcrumb", horizontal=True, gap="small", vertical_alignment="center"):
+        for index, label in enumerate(components.progress_labels(state.language == "Hinglish")):
+            if index == current:
+                st.markdown(f'<span class="current-step" aria-current="step">{label}</span>',
+                            unsafe_allow_html=True)
+            else:
+                available = index < current and (index < 2 or index in state.checkpoints)
+                st.button(label, key=f"progress_{index}", type="tertiary", disabled=not available,
+                          on_click=revisit, args=(index,))
+
+
+def photo_controls() -> None:
+    state = st.session_state
+    key = f"upload_{state.upload_id}"
+    if state.photo is None:
+        upload, examples = st.columns([1.2, 1], gap="large")
+    else:
+        upload = st.container()
+        examples = st.expander(text("Practice photos", "Practice ki photos"))
+    with upload:
+        if state.photo is None:
+            st.subheader(text("Your photo", "Tumhari photo"))
+            st.write(text("Include the question and your handwritten steps.",
+                          "Sawaal aur apne handwritten steps ek saath dikhao."))
+        st.file_uploader(text("Upload a photo", "Photo upload karo"), type=["jpg", "jpeg", "png", "webp"],
+                         key=key, on_change=upload_changed, args=(key,))
+    with examples:
+        if state.photo is None:
+            st.subheader(text("Practice photos", "Practice ki photos"))
+            with st.container(key="practice_preview"):
+                st.image(components.paper_photo((DEMO_DIR / DEMOS[0][2]).read_bytes()), width="stretch")
+        with st.container(horizontal=True, gap="small"):
+            for english, hinglish, name, angle in DEMOS:
+                st.button(text(english, hinglish), on_click=use_demo, args=(name, angle))
 
 
 def main() -> None:
@@ -212,29 +301,16 @@ def main() -> None:
     if state.tutor_state.language != state.language:
         state.tutor_state = state.tutor_state.model_copy(update={"language": state.language})
     teacher = st.sidebar.toggle("Teacher view")
-    effects = st.sidebar.toggle("Effects", value=True, key="ruko_effects")
     st.sidebar.button("Reset", on_click=reset)
 
     settings = load_settings()
-    if state.demo:
-        settings = replace(settings, mock=True)
-    st.sidebar.markdown("**MOCK**" if settings.mock else "**LIVE**")
-    if settings.mock and not state.demo and state.photo is not None:
-        st.sidebar.caption(text("Mock mode uses the demo reading.", "Mock mode demo reading use karta hai."))
-
     components.inject_theme()
-    components.ghost_trail(enabled=effects, on_upload=state.photo is None)
     if state.photo is None:
         components.hero(text("Wait. Look at this line.", "Ruko. Is line ko dekho."))
     else:
         st.title("रुको")
     progress = st.empty()
-    upload_key = f"upload_{state.upload_id}"
-    st.file_uploader(text("Upload a photo", "Photo upload karo"), type=["jpg", "jpeg", "png", "webp"],
-                     key=upload_key, on_change=upload_changed, args=(upload_key,))
-    demos = st.columns(2)
-    demos[0].button("Aarav demo", on_click=use_demo)
-    demos[1].button("Meena demo", on_click=use_demo)
+    photo_controls()
     if state.photo is None:
         show_progress(progress)
         return
@@ -250,7 +326,6 @@ def main() -> None:
         except (OSError, ValueError, Image.DecompressionBombError):
             show_progress(progress)
             st.warning(text("I couldn't open this photo.", "Photo nahi khul paaya."))
-            st.button(text("Use demo instead", "Demo use karo"), on_click=use_demo)
             return
 
     photo_column, reading_column = st.columns(2)
@@ -258,16 +333,16 @@ def main() -> None:
         review_reading(settings)
     with photo_column:
         box = state.tutor_state.focus_bbox if state.confirmed else None
+        paper = components.paper_photo(state.prepared)
         marked = components.marked_photo(
-            state.prepared, box,
+            paper, box,
             text("Handwriting photo. The red ellipse marks the line to review.",
                  "Handwriting photo. Laal ghera check karne wali line dikhata hai."),
         )
         if marked is not None:
             st.markdown(marked, unsafe_allow_html=True)
         else:
-            with Image.open(BytesIO(state.prepared)) as photo:
-                st.image(vision.draw_circle(photo, box), use_container_width=True)
+            st.image(paper, width="stretch")
 
     show_progress(progress)
     if teacher and state.confirmed:

@@ -43,7 +43,7 @@ def generate_json(
             raise LLMError(f"Could not load a valid mock fixture: {mock_fixture}.") from None
 
     if not settings.gemini_model or not settings.gemini_api_key:
-        raise LLMError("Set GEMINI_MODEL and GEMINI_API_KEY or enable RUKO_MOCK=1.")
+        raise LLMError("Set GEMINI_MODEL and GEMINI_API_KEY in .env.")
     if image is not None and not mime_type:
         raise LLMError("An image request needs a MIME type.")
 
@@ -62,7 +62,7 @@ def generate_json(
         digest = hashlib.sha256(json.dumps(request, sort_keys=True).encode("utf-8")).hexdigest()
         cache_path = CACHE_DIR / f"{digest}.json"
         try:
-            return schema.model_validate_json(cache_path.read_bytes())
+            return schema.model_validate_json(cache_path.read_bytes(), context={"from_cache": True})
         except (OSError, ValidationError):
             pass  # A missing or damaged cache entry can be refreshed from Gemini.
 

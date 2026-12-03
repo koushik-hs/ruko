@@ -1,28 +1,35 @@
+import json
+
+import pytest
 from streamlit.testing.v1 import AppTest
 
-from ruko.config import DEMO_DIR, PROJECT_ROOT, Settings
-from ruko.llm import LLMError
+from ruko import checker, llm, tutor, vision
+from ruko.config import DEMO_DIR, PROJECT_ROOT
 
 
 def button(app: AppTest, label: str):
     return next(widget for widget in app.button if widget.label == label)
 
 
-def open_demo(name: str = "Aarav") -> AppTest:
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    monkeypatch.setenv("RUKO_MOCK", "1")
+    monkeypatch.setattr(llm, "_request_json", lambda *a: pytest.fail("Unexpected network call"))
+
+
+def open_demo(name: str = "Formula working") -> AppTest:
     app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=15).run()
-    button(app, f"{name} demo").click().run()
+    button(app, name).click().run()
     assert not app.exception
     return app
 
 
 def test_demo_chat_selfcheck_twin_and_notebook(monkeypatch) -> None:
-    monkeypatch.setenv("RUKO_MOCK", "0")
     monkeypatch.setenv("GEMINI_API_KEY", "")
-    app = open_demo("Meena")
+    app = open_demo()
     assert app.session_state.photo == (DEMO_DIR / "sign_of_b_dropped.jpg").read_bytes()
-    assert app.session_state.original_ocr is None
-    assert any(item.value == "**MOCK**" for item in app.sidebar.markdown)
-    button(app, "Read photo").click().run()
+    assert app.session_state.original_ocr.is_math_attempt
+    assert all("MOCK" not in item.value for item in app.sidebar.markdown)
     assert app.subheader[0].value == "Did I read this right?"
     button(app, "Confirm").click().run()
 
@@ -59,7 +66,6 @@ def test_demo_chat_selfcheck_twin_and_notebook(monkeypatch) -> None:
 
 def test_edit_clears_confirmation_and_boxes_and_requires_recheck() -> None:
     app = open_demo()
-    button(app, "Read photo").click().run()
     original = app.session_state.original_ocr.model_dump()
     button(app, "Confirm").click().run()
     button(app, "Ask for a hint").click().run()
@@ -85,28 +91,148 @@ def test_edit_clears_confirmation_and_boxes_and_requires_recheck() -> None:
     assert all("<ellipse " not in item.value for item in app.markdown)
     button(app, "90°").click().run()
     assert not app.exception
-    assert app.session_state.rotation == 90 and app.session_state.original_ocr is None
+    assert app.session_state.rotation == 90 and not app.session_state.confirmed
+    assert app.warning[0].value == "No canned reading for this image"
+    assert app.session_state.tutor_state.focus_bbox is None
 
 
-def test_photo_read_error_can_switch_to_shared_demo(monkeypatch) -> None:
-    from ruko import vision
-
+def live_transport(monkeypatch, tmp_path, request):
     monkeypatch.setenv("RUKO_MOCK", "0")
-    real_reading = vision.transcribe_prepared
+    monkeypatch.setenv("GEMINI_API_KEY", "offline-test-key")
+    monkeypatch.setenv("GEMINI_MODEL", "offline-test-model")
+    monkeypatch.setattr(llm, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(llm, "_request_json", request)
 
-    def read(image: bytes, *, settings: Settings):
-        if not settings.mock:
-            raise LLMError("Gemini unavailable")
-        return real_reading(image, settings=settings)
 
-    monkeypatch.setattr(vision, "transcribe_prepared", read)
-    app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=15).run()
-    # Set the uploaded bytes directly so this runs on versions without a file-uploader test widget.
-    app.session_state.photo = (DEMO_DIR / "wrong_discriminant.jpg").read_bytes()
-    app.run()
-    button(app, "Read photo").click().run()
-    assert app.warning
-    button(app, "Use demo instead").click().run()
-    button(app, "Read photo").click().run()
+def response(**changes):
+    data = dict(is_math_attempt=True, problem_text="Solve 2x = 8", problem_equation="2x = 8",
+                confidence=0.91, steps=[{"kind": "answer", "raw_text": "x = 4"}])
+    return json.dumps({**data, **changes})
+
+
+@pytest.mark.parametrize("changes", [
+    {"is_math_attempt": False}, {"steps": []}, {"problem_equation": "shopping list"},
+    {"steps": [{"kind": "equation", "raw_text": "???!"}]},
+    {"steps": [{"kind": "expression", "raw_text": "  "}]},
+    {"confidence": vision.MIN_ATTEMPT_CONFIDENCE - 0.01},
+])
+def test_unusable_live_reading_stops_before_diagnosis(monkeypatch, tmp_path, changes):
+    live_transport(monkeypatch, tmp_path, lambda *args: response(**changes))
+    def forbidden(*args, **kwargs):
+        pytest.fail("Unusable working entered the diagnosis/tutor pipeline")
+    monkeypatch.setattr(checker, "diagnose", forbidden)
+    monkeypatch.setattr(tutor, "start", forbidden)
+    app = open_demo()
+    assert app.warning[0].value == vision.UNUSABLE_MESSAGE
+    assert app.get("file_uploader") and not app.chat_input
+    assert not app.text_area and not app.caption and app.session_state.diagnosis is None
+    assert not any(widget.label == "Confirm" for widget in app.button)
+
+
+@pytest.mark.parametrize("mode", ["missing_key", "api_error"])
+def test_retry_keeps_photo_and_uses_live_transport(monkeypatch, tmp_path, mode):
+    images = []
+    def request(prompt, schema, image, *args):
+        images.append(image)
+        if mode == "api_error" and len(images) == 1:
+            raise llm.LLMError("sensitive provider detail")
+        return response()
+    live_transport(monkeypatch, tmp_path, request)
+    if mode == "missing_key":
+        monkeypatch.setenv("GEMINI_API_KEY", "")
+    app = open_demo("Discriminant working")
+    assert ".env" in app.warning[0].value and "GEMINI_API_KEY" in app.warning[0].value
+    assert "provider detail" not in app.warning[0].value
+    assert app.session_state.original_ocr is None and not app.chat_input
+    monkeypatch.setenv("GEMINI_API_KEY", "restored-test-key")
+    button(app, "Retry").click().run()
     assert not app.exception
-    assert app.session_state.original_ocr.steps[-1].sympy_text == "x = (-5 ± sqrt(1))/2"
+    assert app.session_state.original_ocr.problem_sympy == "2*x = 8"
+    assert images and all(image == vision.prepare_image((DEMO_DIR / "wrong_discriminant.jpg").read_bytes()) for image in images)
+
+
+def test_three_demos_send_distinct_oriented_photos_and_share_cache(monkeypatch, tmp_path):
+    images = []
+    def request(prompt, schema, image, *args):
+        images.append(image)
+        return response(confidence=(0.60, 0.8175, 0.935)[len(images)-1],
+                        steps=[{"kind": "answer", "raw_text": f"x = {len(images)}"}])
+    live_transport(monkeypatch, tmp_path, request)
+    app = open_demo()
+    for label, answer, caption in [
+        (None, 1, "60%"), ("Discriminant working", 2, "81.75%"),
+        ("Root branches", 3, "93.5%"), ("Formula working", 1, "60% · from earlier reading"),
+    ]:
+        if label:
+            button(app, label).click().run()
+        assert not app.exception and app.text_area
+        assert app.session_state.original_ocr.steps[0].raw_text == f"x = {answer}"
+        assert app.caption[0].value == f"OCR confidence {caption}"
+        assert app.session_state.diagnosis is None and not app.session_state.chat
+        assert app.session_state.tutor_state.stage == "UPLOAD"
+        button(app, "Confirm").click().run()
+        assert app.session_state.tutor_state.stage == "HINTING"
+        assert app.session_state.diagnosis is not None
+    assert images == [vision.prepare_image((DEMO_DIR / name).read_bytes(), clockwise=angle)
+                      for name, angle in (("sign_of_b_dropped.jpg", 0), ("wrong_discriminant.jpg", 0),
+                                          ("sample_handwriting.jpg", 270))]
+
+
+def test_missing_question_reconstructed_from_written_coefficients(monkeypatch, tmp_path):
+    live_transport(monkeypatch, tmp_path, lambda *args: response(
+        problem_text="", problem_equation="", steps=[
+            {"kind": "equation", "raw_text": "a = 2, b = −3, c = 1"}]))
+    app = open_demo()
+    assert app.session_state.original_ocr.problem_reconstructed
+    assert app.info[0].value == "The question wasn't in your photo, so I built it from a, b, c. Please check it."
+    assert checker.parse_problem(app.text_input[0].value).all_coeffs() == [2, -3, 1]
+    app.text_input[0].set_value("x² + x = 0").run()
+    assert app.session_state.edited_reading.problem_sympy == "x**2 + x = 0"
+
+
+@pytest.mark.parametrize(("label", "tag"), [
+    ("Formula working", "sign_of_b_dropped"), ("Discriminant working", "wrong_discriminant"),
+    ("Root branches", "forgot_plus_minus"),
+])
+def test_mock_demo_matches_its_own_handwriting(label, tag):
+    app = open_demo(label)
+    button(app, "Confirm").click().run()
+    assert app.session_state.diagnosis.misconception_tag == tag
+
+
+def test_breadcrumb_rebuilds_each_completed_stage_and_disables_future_steps():
+    app = open_demo()
+    assert button(app, "Twin").disabled
+    assert app.text_input[0].value == "x² − 5x + 6 = 0"
+    button(app, "Confirm").click().run()
+    button(app, "Ask for a hint").click().run()
+    app.chat_input[0].set_value("x = (5 ± 1)/2").run()
+    app.chat_input[0].set_value("I dropped the sign.").run()
+    app.chat_input[0].set_value("5, 7").run()
+    assert app.session_state.tutor_state.mistake_notebook
+    button(app, "Twin").click().run()
+    assert app.session_state.tutor_state.stage == "TWIN"
+    assert not app.session_state.tutor_state.mistake_notebook and button(app, "Notebook").disabled
+    button(app, "Think").click().run()
+    assert app.session_state.tutor_state.hint_level == 1 and not app.session_state.tutor_state.twin_problem
+    button(app, "Find the line").click().run()
+    assert app.session_state.tutor_state.hint_level == 0 and len(app.session_state.chat) == 1
+    button(app, "Check reading").click().run()
+    assert not app.session_state.confirmed and app.session_state.diagnosis is None
+    assert not app.session_state.chat and not app.chat_input and app.text_area
+    button(app, "Upload").click().run()
+    assert not app.exception and app.session_state.photo is None
+
+
+def test_edit_can_become_unusable_and_recover_without_stale_lesson(monkeypatch):
+    app = open_demo()
+    button(app, "Confirm").click().run()
+    with monkeypatch.context() as patch:
+        patch.setattr(checker, "diagnose", lambda *a: pytest.fail("Diagnosed an unusable edit"))
+        app.text_area[0].set_value("???").run()
+        assert app.warning[0].value == vision.UNUSABLE_MESSAGE
+        assert not app.caption and not app.chat_input and app.session_state.diagnosis is None
+    app.text_area[0].set_value("x = (−5 ± √1)/2").run()
+    button(app, "Confirm").click().run()
+    assert not app.exception and app.session_state.tutor_state.misconception_tag == "sign_of_b_dropped"
+    assert app.session_state.tutor_state.focus_bbox is None

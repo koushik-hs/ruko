@@ -15,6 +15,14 @@ FIXTURE = "sign_of_b_dropped"
 LIVE_SETTINGS = Settings(gemini_model="test-model", gemini_api_key="dummy-test-value")
 
 
+def test_live_default_even_after_upgrading_from_old_example(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
+    monkeypatch.delenv("RUKO_MOCK", raising=False)
+    assert not config.load_settings().mock
+    (tmp_path / ".env").write_text("RUKO_MOCK=1\n", encoding="utf-8")
+    assert not config.load_settings().mock
+
+
 def test_config_reads_dotenv_and_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
