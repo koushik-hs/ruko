@@ -91,19 +91,20 @@ The app asks the student to confirm the reading before showing a diagnosis. It r
 
 ## What Ruko can and cannot do
 
-Ruko checks supported Class 10 linear and quadratic equations in one variable over the real numbers. It can flag the first step it can verify is incorrect. If an earlier line is unreadable or outside the supported notation, the tutor asks the student to check the transcription.
+Ruko checks handwritten work for Class 10 linear and quadratic equations in one variable. It compares each supported step with the original equation and flags the first mistake it can verify. If an earlier line is unclear, it asks the student to check the transcription.
 
-The four mistake detectors apply to quadratics. These tested examples all start from `x² − 5x + 6 = 0`. The detector gives generic guidance when the step has no unique match.
+For four common quadratic-formula mistakes, Ruko suggests a likely cause. The rules use the equation’s coefficients, so they can work beyond the demo. The root-answer patterns require two distinct real roots and a unique match.
 
-| Tag | Student's step | What Ruko recognises |
+| Mistake | What Ruko looks for | Example |
 | --- | --- | --- |
-| `sign_of_b_dropped` | `x = (−5 ± √1)/2` | The numerator uses `b` in place of `−b`. |
-| `wrong_discriminant` | `D = b² + 4ac = 49`, or `x = (5 ± √9)/2` | The discriminant line adds `4ac`, or the root formula uses a written radicand of 9 with the remaining terms intact. |
-| `forgot_plus_minus` | `x = (5 + √1)/2` | The student gives only the positive branch of the formula's `±`. |
-| `divide_only_part_of_numerator` | `x = 5 ± √1/2` | The denominator applies only to the square-root term. |
-| `unknown` | `x = −12` | The step is incorrect and fits none of the four patterns. |
+| Sign of `b` dropped | The answers match using `b` where `−b` belongs. | For `x² − 7x + 12 = 0`, the student writes `x = (−7 ± √1)/2`. |
+| Wrong discriminant | On a `D = …` line, the student adds `4ac` or omits `a` from `4ac`. In a root formula, Ruko can also spot a wrong nonnegative integer under the square root when the rest of the formula matches. | For `x² − 9x + 20 = 0`, the student writes `D = 81 + 80` instead of `81 − 80`. |
+| Forgot `±` | The student gives exactly one of the two correct roots. | For `x² − 7x + 12 = 0`, the student writes only `x = (7 + 1)/2`. |
+| Divided only part | The answers match dividing just one numerator term by `2a`. Ruko checks both versions. | For `x² − 7x + 12 = 0`, the student writes `x = 7 ± √1/2`, dividing only the square-root term. |
 
-Linear coverage includes `test_linear_solution_uses_exact_decimals`, which accepts `1/2` and `0.5` for `2y = 1`, and the linear case in `test_supported_equations_that_add_or_lose_roots_are_wrong`, which flags the change from `x = 2` to `x² = 4`. The app test `test_three_demos_send_distinct_oriented_photos_and_share_cache` also starts tutoring on incorrect answers to `2x = 8` using mocked photo readings. [Checker tests](tests/test_checker.py) · [App tests](tests/test_app.py) · [Detector tests](tests/test_misconceptions.py)
+If none of the four patterns fits, or several fit, the tutor says the cause is unclear and gives general guidance.
+
+Linear checker tests cover equivalent answers (`1/2` and `0.5` for `2y = 1`) and a step that adds a solution (`x = 2` becoming `x² = 4`). An app test also checks that an incorrect answer to `2x = 8` starts tutoring.
 
 ## Tests
 
