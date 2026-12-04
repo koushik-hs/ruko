@@ -47,7 +47,7 @@ Set `GEMINI_API_KEY` in `.env`. The example sets `GEMINI_MODEL` to `gemini-2.5-f
 streamlit run app.py
 ```
 
-Choose **Formula working**, **Discriminant working**, or **Root branches** to try one of the three practice photos. See the [five-minute demo script](DEMO.md).
+Choose **Formula working**, **Discriminant working**, or **Root branches** to try one of the three practice photos.
 
 ## Approach
 
@@ -172,6 +172,5 @@ Claude helped me review my design decisions.
 |-- tests/                  pytest and Streamlit AppTest
 |-- .streamlit/config.toml
 |-- .env.example
-|-- requirements.txt
-`-- DEMO.md
+`-- requirements.txt
 ```
