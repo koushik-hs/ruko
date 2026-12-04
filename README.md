@@ -133,15 +133,18 @@ python -m pytest -q
 ## How I built this
 
 I built Ruko with AI coding help from Codex and used Gemini for vision.
+Claude helped me review my design decisions.
 
-### Decisions I made
+## Decisions I made
 
-- What Gemini reads and what the code checks.
-- How the hint ladder changes the task.
-- Which misconceptions to cover and how to word the guidance.
-- Which replies change the confusion score.
-- Which answer disclosures the leak guard blocks.
-- Why L4 shows an unevaluated setup.
+- **Gemini reads the handwriting, and code does the maths.** AI can make maths mistakes, so I don't let it judge right or wrong. SymPy checks every step, so the result is the same every time.
+- **The student checks the reading first.** Handwriting reading can be wrong, so the student can fix it before Ruko says anything about their working.
+- **Circle the line, don't give the answer.** Ruko circles the first step that went wrong and marks the earlier steps as solid, like a teacher pointing at one line in a notebook.
+- **Hints go up level by level.** First "look at this line", then a question, then a self-check, then a smaller problem, and last the corrected step, not worked out. Each level uses a different approach instead of repeating the hint.
+- **Praise only when it is earned.** Ruko praises a specific thing the student did, such as checking their answer by substituting it back. Generic "well done" messages feel fake, so I left them out.
+- **Explain why, not just what.** After the student fixes the step, Ruko asks them to explain what went wrong in their own words. Then it gives the root cause and one habit to avoid the mistake next time.
+- **Mistake Notebook.** At the end, the student gets a page with what happened, why, and their habit, so there is something to look back on.
+- **Hints in English and Hinglish.** Students learn faster and feel less nervous when a tutor talks like they do. So every hint, praise note, explanation and the notebook page can be switched to Hinglish. The maths stays in normal notation (x² − 5x + 6 = 0), and only the words change. I wrote these messages by hand instead of machine-translating them, so the tone stays natural and Gemini can never change a hint into something that gives away the answer.
 
 ## Credits
 
