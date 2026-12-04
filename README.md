@@ -4,7 +4,7 @@ Ruko (“रुको”, “wait, look here”) is an AI maths tutor for Class 
 
 ## Demo video
 
-VIDEO_LINK_HERE
+https://drive.google.com/drive/folders/1Gd7C_YfpwSYINDCWa2Yg4RJEY-h-C571?usp=drive_link
 
 The video shows two students starting from the same photo, one who gets it quickly and one who stays confused.
 
