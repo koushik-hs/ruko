@@ -1,6 +1,6 @@
 # Ruko
 
-Ruko (“रुको”, “wait, look here”) is an AI maths tutor for Class 10 that finds the line where a student's thinking broke and guides them to fix it without giving away the answer.
+Ruko (“रुको”, “wait, look here”) is an AI maths tutor for Class 10. It checks handwritten linear and quadratic work, gives hints for the first mistake it can verify, and offers specific guidance for four quadratic mistake patterns.
 
 ## Demo video
 
@@ -89,15 +89,21 @@ The answer-leak guard replaces messages that directly disclose roots in common f
 
 The app asks the student to confirm the reading before showing a diagnosis. It rejects photos it reads as non-maths and readings with confidence below 0.60, an unsupported problem equation, or no parseable step. If a line still needs checking, the tutor asks the student to review the transcription.
 
-## Supported scope
+## What Ruko can and cannot do
 
-Class 10 linear and quadratic equations in one variable over the real numbers. [misconceptions.json](ruko/misconceptions.json) contains four quadratic detectors and a fallback.
+Ruko checks supported Class 10 linear and quadratic equations in one variable over the real numbers. It can flag the first step it can verify is incorrect. If an earlier line is unreadable or outside the supported notation, the tutor asks the student to check the transcription.
 
-- `sign_of_b_dropped` — drops the minus in `−b`.
-- `wrong_discriminant` — uses a recognised error in the discriminant.
-- `forgot_plus_minus` — gives only one branch of `±`.
-- `divide_only_part_of_numerator` — divides only part of the numerator.
-- `unknown` — the evidence does not fit a single supported pattern.
+The four mistake detectors apply to quadratics. These tested examples all start from `x² − 5x + 6 = 0`. The detector gives generic guidance when the step has no unique match.
+
+| Tag | Student's step | What Ruko recognises |
+| --- | --- | --- |
+| `sign_of_b_dropped` | `x = (−5 ± √1)/2` | The numerator uses `b` in place of `−b`. |
+| `wrong_discriminant` | `D = b² + 4ac = 49`, or `x = (5 ± √9)/2` | The discriminant line adds `4ac`, or the root formula uses a written radicand of 9 with the remaining terms intact. |
+| `forgot_plus_minus` | `x = (5 + √1)/2` | The student gives only the positive branch of the formula's `±`. |
+| `divide_only_part_of_numerator` | `x = 5 ± √1/2` | The denominator applies only to the square-root term. |
+| `unknown` | `x = −12` | The step is incorrect and fits none of the four patterns. |
+
+Linear coverage includes `test_linear_solution_uses_exact_decimals`, which accepts `1/2` and `0.5` for `2y = 1`, and the linear case in `test_supported_equations_that_add_or_lose_roots_are_wrong`, which flags the change from `x = 2` to `x² = 4`. The app test `test_three_demos_send_distinct_oriented_photos_and_share_cache` also starts tutoring on incorrect answers to `2x = 8` using mocked photo readings. [Checker tests](tests/test_checker.py) · [App tests](tests/test_app.py) · [Detector tests](tests/test_misconceptions.py)
 
 ## Tests
 
@@ -111,10 +117,17 @@ python -m pytest -q
 
 ## Known limitations
 
-- OCR has been checked on only a handful of photos. Handwriting and image quality matter, and readings can vary across requests. The student confirms the reading for that reason.
-- The checker can miss a faulty operation that happens to preserve the solution set. The detector covers four mistake patterns.
-- The confusion score is a heuristic based on observed replies. The answer-leak guard can miss indirect hints, and students can use repeated self-checks to guess roots.
-- Browser checks used headless Chrome. Physical phones, other browsers, and a full accessibility audit remain unverified.
+- **Reading handwriting can go wrong.** I tested the reader on only a few photos. Messy handwriting, poor light or a blurry photo can cause misreads, and the same photo can be read slightly differently on different tries. This is why the student checks the reading and can correct it before the app shows a diagnosis.
+
+- **Ruko can miss a mistake that doesn't change the answers.** It finds the broken step by checking whether a line still gives the same answers as the original equation. If a student makes an error but the answers happen to stay the same, Ruko sees nothing wrong with that step.
+
+- **Only four mistakes get a specific explanation.** Ruko checks supported linear and quadratic steps. Specific explanations cover the four quadratic patterns above. Other mistakes get general guidance.
+
+- **The confusion score is a rough guide.** It counts things the student does, such as "I don't know", wrong replies and hint requests. It does not measure what the student actually understands.
+
+- **Hints can leak by accident.** Ruko checks tutor messages for direct disclosures of the final answer. It can still miss an indirect clue. A student could also try many values in the self-check to guess the answer.
+
+- **Not fully tested on every device.** I tested in desktop Chrome in headless mode. I have not tested on other browsers or on a range of real phones, and I have not done a full accessibility check.
 
 ## How I built this
 
