@@ -75,6 +75,7 @@ class TwinProblem(BaseModel):
 
 
 class MistakeNote(BaseModel):
+    practice_solved: bool = False
     what: str
     why: str
     habit: str

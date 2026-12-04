@@ -128,6 +128,9 @@ def praise_notes(events: list[str], *, hinglish: bool) -> str:
 def notebook(note: MistakeNote, events: list[str], *, hinglish: bool) -> tuple[str, str]:
     labels = ("Kya hua", "Kyun", "Meri aadat") if hinglish else ("What happened", "Why", "My habit")
     fields = list(zip(labels, (note.what, note.why, note.habit)))
+    status = ("Solve ho gaya" if note.practice_solved else "Abhi try nahi kiya") if hinglish else (
+        "Solved" if note.practice_solved else "Not attempted yet")
+    fields.append(("Practice sawaal" if hinglish else "Practice problem", status))
     entries = "".join(f"<dt>{label}</dt><dd>{escape(display_math(value))}</dd>" for label, value in fields)
     notes = praise_notes(events, hinglish=hinglish)
     card = f'<article class="ruko-notebook"><dl>{entries}</dl>{notes}</article>'

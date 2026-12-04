@@ -23,7 +23,7 @@ def text(english: str, hinglish: str) -> str:
 def clear_diagnosis() -> None:
     st.session_state.update(
         confirmed=False, diagnosis=None, tutor_state=TutorState(language=st.session_state.language),
-        chat=[], checkpoints={},
+        chat=[], checkpoints={}, notebook_open=False,
     )
 
 
@@ -176,6 +176,8 @@ def review_reading(settings: Settings) -> None:
 def submit_reply(reply: str) -> None:
     state = st.session_state
     messages, state.tutor_state = tutor.handle(state.tutor_state, reply)
+    if state.tutor_state.stage == "DONE" and state.tutor_state.mistake_notebook:
+        state.notebook_open = True
     state.chat.extend([("user", [reply]), ("assistant", messages)])
     st.rerun()
 
@@ -191,15 +193,9 @@ def tutoring() -> None:
     notes = components.praise_notes(session.praise_log, hinglish=hinglish)
     if notes and session.stage != "DONE":
         st.markdown(notes, unsafe_allow_html=True)
+    if session.stage in {"FIXED", "ASK_WHY"} or session.mistake_notebook:
+        st.button(text("See my notebook", "Meri notebook dekho"), on_click=set_notebook, args=(True,))
     if session.stage == "DONE":
-        for index, note in enumerate(session.mistake_notebook):
-            with st.container(border=True):
-                st.subheader("Mistake Notebook")
-                card, download = components.notebook(note, session.praise_log, hinglish=hinglish)
-                st.markdown(card, unsafe_allow_html=True)
-                st.download_button(text("Download notebook", "Notebook download karo"), data=download,
-                                   file_name="ruko-mistake-notebook.txt", mime="text/plain",
-                                   key=f"download_note_{index}")
         return
     if session.stage == "HINTING" and session.hint_level == 2:
         with st.form("self_check", clear_on_submit=True):
@@ -216,6 +212,26 @@ def tutoring() -> None:
     reply = st.chat_input(text("Write your next step", "Apna agla step likho"))
     if reply:
         submit_reply(reply)
+
+
+def set_notebook(opened: bool) -> None:
+    st.session_state.notebook_open = opened
+
+
+def notebook_page() -> None:
+    session = st.session_state.tutor_state
+    st.subheader(text("Mistake Notebook", "Meri Mistake Notebook"))
+    st.button(text("Back to lesson", "Lesson par wapas"), on_click=set_notebook, args=(False,))
+    if not session.mistake_notebook:
+        st.write(text("Why do you think this happened?", "Tumhe kya lagta hai, aisa kyun hua?"))
+        if reply := st.chat_input(text("Add your reflection", "Apni wajah likho")):
+            submit_reply(reply)
+        return
+    card, download = components.notebook(tutor.notebook_note(session), session.praise_log,
+                                         hinglish=session.language == "Hinglish")
+    st.markdown(card, unsafe_allow_html=True)
+    st.download_button(text("Download notebook", "Notebook download karo"), data=download,
+                       file_name="ruko-mistake-notebook.txt", mime="text/plain")
 
 
 def revisit(index: int) -> None:
@@ -248,9 +264,9 @@ def show_progress(slot) -> None:
         current = 1
     elif session.stage == "HINTING" and session.hint_level == 0:
         current = 2
-    elif session.stage == "DONE":
+    elif state.get("notebook_open", False) and session.mistake_notebook:
         current = 5
-    elif session.stage == "TWIN":
+    elif session.stage == "TWIN" or (session.stage == "DONE" and session.mistake_notebook):
         current = 4
     else:
         current = 3
@@ -261,7 +277,17 @@ def show_progress(slot) -> None:
                 st.markdown(f'<span class="current-step" aria-current="step">{label}</span>',
                             unsafe_allow_html=True)
             else:
+                if index == 5:
+                    st.button(label, key="progress_5", type="tertiary", disabled=not session.mistake_notebook,
+                              on_click=set_notebook, args=(True,))
+                    continue
                 available = index < current and (index < 2 or index in state.checkpoints)
+                if state.get("notebook_open", False):
+                    # The active lesson breadcrumb is a return link, never a replay.
+                    destination = 4 if session.stage in {"TWIN", "DONE"} else 3
+                    st.button(label, key=f"progress_{index}", type="tertiary", disabled=index != destination,
+                              on_click=set_notebook, args=(False,))
+                    continue
                 st.button(label, key=f"progress_{index}", type="tertiary", disabled=not available,
                           on_click=revisit, args=(index,))
 
@@ -310,6 +336,10 @@ def main() -> None:
     else:
         st.title("रुको")
     progress = st.empty()
+    if state.get("notebook_open", False):
+        show_progress(progress)
+        notebook_page()
+        return
     photo_controls()
     if state.photo is None:
         show_progress(progress)

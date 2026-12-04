@@ -140,9 +140,11 @@ def test_twin_requires_the_complete_answer_to_the_twin(attempt: Transcription) -
     for reply in [state.twin_problem.problem_sympy, "2, 3", "5", "5 and 8"]:
         messages, state = handle(state, reply)
         inspect_messages(messages, state)
-        assert state.stage == "TWIN" and not state.mistake_notebook
+        note, = state.mistake_notebook
+        assert state.stage == "TWIN" and not note.practice_solved
     _, state = handle(state, "x = 14/2 or x = sqrt(25)")
     assert state.stage == "DONE" and state.praise_log[-1] == "twin"
+    assert state.mistake_notebook == [note.model_copy(update={"practice_solved": True})]
     assert "final_answers" not in state.model_dump()
     assert TutorState.model_validate_json(state.model_dump_json()) == state
 

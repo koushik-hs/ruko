@@ -38,6 +38,16 @@ def _entry(state: TutorState):
     return _LIBRARY.get(state.misconception_tag, _LIBRARY["unknown"])
 
 
+def notebook_note(state: TutorState) -> MistakeNote:
+    """Use the current language for library text and keep the student's own reflection."""
+    entry = _entry(state)
+    language = _language(state)
+    wording = {"what": entry["root_cause"][language], "habit": entry["habit"][language]}
+    if state.mistake_notebook:
+        return state.mistake_notebook[0].model_copy(update=wording)
+    return MistakeNote(**wording, why=state.reflection)
+
+
 def _roots(problem: Poly) -> Set:
     return solveset(problem.as_expr(), problem.gen, domain=S.Reals)
 
@@ -361,6 +371,8 @@ def handle(state: TutorState, student_reply: str) -> tuple[list[str], TutorState
         state.reflection = student_reply
         state.stage = "EXPLAIN_AND_HABIT"
     if state.stage == "EXPLAIN_AND_HABIT":
+        if not state.mistake_notebook:
+            state.mistake_notebook.append(notebook_note(state))
         state.twin_problem = get_twin(state.misconception_tag, state.problem_sympy)
         state.stage = "TWIN"
         entry = _entry(state)
@@ -382,10 +394,9 @@ def handle(state: TutorState, student_reply: str) -> tuple[list[str], TutorState
             _adjust(state, 1)
             return _finish(state, [prompt], problem)
         _adjust(state, -2)
-        entry = _entry(state)
-        language = _language(state)
-        state.mistake_notebook.append(MistakeNote(what=entry["title"][language],
-                                                 why=state.reflection, habit=entry["habit"][language]))
+        if not state.mistake_notebook:  # Sessions saved by older versions can already be at TWIN.
+            state.mistake_notebook.append(notebook_note(state))
+        state.mistake_notebook[0].practice_solved = True
         state.stage = "DONE"
         return _finish(state, _praise(state, "twin", "You solved the practice equation.",
                                       "Tumne practice equation solve kar li."), problem)

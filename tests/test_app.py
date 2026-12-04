@@ -1,4 +1,7 @@
 import json
+from io import BytesIO
+
+from PIL import Image, ImageDraw
 
 import pytest
 from streamlit.testing.v1 import AppTest
@@ -55,10 +58,13 @@ def test_demo_chat_selfcheck_twin_and_notebook(monkeypatch) -> None:
     app.chat_input[0].set_value("x = (5 ± 1)/2").run()
     app.chat_input[0].set_value("Minus sign chhoot gaya.").run()
     assert app.session_state.tutor_state.stage == "TWIN"
+    button(app, "Meri notebook dekho").click().run()
+    assert any("Abhi try nahi kiya" in item.value for item in app.markdown)
+    button(app, "Lesson par wapas").click().run()
     app.chat_input[0].set_value("5 aur 7").run()
     assert not app.exception
     assert app.session_state.tutor_state.stage == "DONE"
-    assert any(heading.value == "Mistake Notebook" for heading in app.subheader)
+    assert any(heading.value == "Meri Mistake Notebook" for heading in app.subheader)
     assert any("ruko-notebook" in item.value and "Twin solve kiya" in item.value for item in app.markdown)
     button(app, "Reset").click().run()
     assert app.session_state.photo is None and app.session_state.chat == []
@@ -207,12 +213,16 @@ def test_breadcrumb_rebuilds_each_completed_stage_and_disables_future_steps():
     button(app, "Confirm").click().run()
     button(app, "Ask for a hint").click().run()
     app.chat_input[0].set_value("x = (5 ± 1)/2").run()
+    button(app, "See my notebook").click().run()
+    assert not app.session_state.tutor_state.mistake_notebook
     app.chat_input[0].set_value("I dropped the sign.").run()
+    assert any("Not attempted yet" in item.value for item in app.markdown)
+    button(app, "Back to lesson").click().run()
     app.chat_input[0].set_value("5, 7").run()
     assert app.session_state.tutor_state.mistake_notebook
     button(app, "Twin").click().run()
-    assert app.session_state.tutor_state.stage == "TWIN"
-    assert not app.session_state.tutor_state.mistake_notebook and button(app, "Notebook").disabled
+    assert app.session_state.tutor_state.stage == "DONE"
+    assert app.session_state.tutor_state.mistake_notebook[0].practice_solved and not button(app, "Notebook").disabled
     button(app, "Think").click().run()
     assert app.session_state.tutor_state.hint_level == 1 and not app.session_state.tutor_state.twin_problem
     button(app, "Find the line").click().run()
@@ -236,3 +246,34 @@ def test_edit_can_become_unusable_and_recover_without_stale_lesson(monkeypatch):
     button(app, "Confirm").click().run()
     assert not app.exception and app.session_state.tutor_state.misconception_tag == "sign_of_b_dropped"
     assert app.session_state.tutor_state.focus_bbox is None
+
+
+def test_square_64_photo_unknown_notebook_and_language(monkeypatch, tmp_path):
+    photo = Image.new("RGB", (320, 180), "white")
+    ImageDraw.Draw(photo).multiline_text((20, 20), "x² = 64\nx = 7", fill="black")
+    data = BytesIO()
+    photo.save(data, format="PNG")
+
+    def reader(prompt, schema, image, *args):
+        assert image == vision.prepare_image(data.getvalue())
+        return response(problem_text="x² = 64", problem_equation="x² = 64",
+                        steps=[{"kind": "answer", "raw_text": "x = 7"}])
+
+    live_transport(monkeypatch, tmp_path, reader)
+    app = AppTest.from_file(str(PROJECT_ROOT / "app.py"), default_timeout=15).run()
+    app.session_state.photo = data.getvalue()
+    app.run()
+    button(app, "Read photo").click().run()
+    button(app, "Confirm").click().run()
+    assert app.session_state.tutor_state.misconception_tag == "unknown"
+    app.chat_input[0].set_value("x = ±8").run()
+    app.chat_input[0].set_value("I guessed.").run()
+    before = app.session_state.tutor_state.model_dump()
+    button(app, "Notebook").click().run()
+    assert any("The cause is unclear" in m.value and "Write one operation per line" in m.value
+               for m in app.markdown)
+    app.sidebar.selectbox[0].set_value("Hinglish").run()
+    assert any("I guessed." in m.value and "Har line par ek operation" in m.value for m in app.markdown)
+    button(app, "Lesson par wapas").click().run()
+    assert not app.exception
+    assert app.session_state.tutor_state.model_dump() == {**before, "language": "Hinglish"}

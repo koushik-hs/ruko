@@ -1,102 +1,160 @@
 # Ruko
 
-Ruko is a bilingual tutor for handwritten one-variable linear and quadratic equations over the real numbers. A student confirms the photo transcription, gets help with the first line that needs attention, and tries a new equation before saving a Mistake Notebook entry.
+Ruko (“रुको”, “wait, look here”) is an AI maths tutor for Class 10 that finds the line where a student's thinking broke and guides them to fix it without giving away the answer.
 
-## Setup
+## Demo video
 
-Run these commands from the project root in PowerShell with Python 3.11 or newer installed.
+VIDEO_LINK_HERE
+
+The video shows two students starting from the same photo, one who gets it quickly and one who stays confused.
+
+## What it does
+
+1. Upload a photo of a maths problem and the student's handwritten working.
+2. Gemini reads the handwriting. The student checks and can edit the reading before confirming it.
+3. SymPy checks each line against the original equation and flags the first confirmed mistake.
+4. Hints from L0 to L4 help the student fix that step.
+5. The tutor asks “Why do you think this happened?” Then it explains the likely cause, suggests one habit, and offers a similar practice problem (a twin).
+6. The Mistake Notebook keeps the reflection, habit, and practice status. The tutor supports English and Hinglish.
+
+## Quick start
+
+Use Python 3.11. Run these commands from the project root.
+
+**Windows PowerShell**
 
 ```powershell
 py -3.11 -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 if (-not (Test-Path .env)) { Copy-Item .env.example .env }
 ```
 
-Set `GEMINI_API_KEY` and `GEMINI_MODEL` in the project's `.env`. Choose a vision-capable Gemini model available to your account, then start the app.
+**macOS / Linux (Bash or Zsh)**
 
-```powershell
-.\.venv\Scripts\python.exe -m streamlit run app.py
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+test -f .env || cp .env.example .env
 ```
 
-Gemini reads photos by default. Upload your own, rotate it if needed and select **Read photo**, or choose **Formula working**, **Discriminant working**, or **Root branches** for one of the three real practice photos. Selecting a practice photo starts transcription immediately. The third photo opens upright. If the service is unavailable, the page keeps your photo and offers **Retry** after you check your setup.
+Reviewers need their own Gemini API key. The committed `.env.example` contains an empty `GEMINI_API_KEY` field and a model name. Create a key for an eligible free-tier project in [Google AI Studio](https://aistudio.google.com/apikey).
 
-## Architecture
+Set `GEMINI_API_KEY` in `.env`. The example sets `GEMINI_MODEL` to `gemini-2.5-flash`. Choose a vision-capable model available to your Gemini project if needed. Git ignores `.env` and `.cache/`.
+
+```bash
+streamlit run app.py
+```
+
+Choose **Formula working**, **Discriminant working**, or **Root branches** to try one of the three practice photos. See the [five-minute demo script](DEMO.md).
+
+## Approach
+
+Gemini reads the handwriting. Python handles the maths and the lesson. For equation and answer lines, SymPy compares real solution sets and expands `±` into both branches. The checker also verifies supported coefficient and discriminant calculations. It labels each step `ok`, `wrong`, or `unverified`.
+
+The detector generates the results each known mistake would produce and checks them against the student's step. If there is no unique match, it returns `unknown` and the tutor gives generic guidance. Tutor messages use hand-written templates.
 
 ```text
-Photo → orient and resize → Gemini transcription (cached by image and request)
-      → check for readable maths → original reading + editable copy → confirmation
-      → SymPy checker → misconception detector → tutoring session
-      → verified correction → reflection and habit → twin → notebook
+Photo -> app.py -> vision.py -> llm.py -> Gemini
+Editable reading -> app.py -> student confirms
+                                 |
+                                 v
+                             checker.py -> misconceptions.py
+                                 |            uses misconceptions.json
+                                 v
+                             tutor.py -> leak_guard.py -> app.py
 ```
 
-`app.py` renders controls and keeps one tutoring session per browser session. `vision.py` prepares the image and preserves the OCR separately from edits. `checker.py` finds mathematical evidence. `misconceptions.py` identifies likely patterns and builds a twin equation. `tutor.py` selects the next message and `leak_guard.py` checks it before display. Tutor replies and scoring run without an LLM.
+## How the tutoring works
 
-A reading can enter the lesson when Gemini identifies handwritten maths working, confidence is at least **0.60**, the question parses as a supported equation, and at least one step parses. A parseable line can still contain a mathematical mistake. Rejected photos get an upload prompt. Mixed readable and unreadable steps go to transcription review. The confidence cutoff is a product heuristic and has not been calibrated against a labelled photo collection.
+Each hint level changes the task.
 
-The breadcrumb links back to stages the student reached. **Check reading** clears the diagnosis and chat while keeping the draft. Returning to a tutoring stage builds a fresh diagnosis and replays just the replies needed to reach its beginning. **Upload** starts a new attempt. A transcription edit also invalidates the photo boxes. Display formatting uses symbols such as x², −, ± and √ without changing the underlying OCR or its signs.
+- **L0** Point to the line that needs another look.
+- **L1** Ask a guiding question about the step.
+- **L2** Ask the student to self-check, for example by substituting a value.
+- **L3** Give a smaller calculation to try.
+- **L4** Show the corrected setup unevaluated when available. This is a deliberate near-answer. The student still does the calculation. If the tutor cannot offer a supported setup, it asks the student to write the intended operation.
 
-## Tutoring policy
+The confusion score starts at 0 and stays between 0 and 8. It uses the student's replies as a simple heuristic. It cannot measure understanding.
 
-The four detectors cover a dropped sign on `b`, an incorrect discriminant, a missing `±` branch, and division applied to only part of a numerator. Ambiguous or unsupported cases use `unknown` and get a clarification prompt.
+- **+1** for asking for a hint or making a new recognised mathematical error.
+- **+2** for saying “I don't know” or repeating the same error.
+- **+1** for each group of three consecutive unrecognised replies.
+- **−2** for a verified sign check, substitution, sub-problem, correction, or twin solution. A recognised but incorrect twin answer adds 1.
 
-The confusion score is a heuristic for choosing an amount of help. It ranges from 0 to 8. A hint request or a new mathematical error adds 1, uncertainty or a repeated error adds 2, and three consecutive unrecognized replies add 1. Verified progress subtracts 2. The tutor climbs one level at a time through pointing, asking a question, checking a substitution, trying a smaller problem, and showing the setup.
+L0 is the starting point. Scores **0–1** target L1, **2–3** target L2, **4–5** target L3, and **6–8** target L4. A reply can advance the ladder by one level at most. Praise follows only verified work.
 
-L4 deliberately gives a near-answer. It can show the corrected unevaluated formula and leave the simplification to the student. The leak guard checks familiar direct root disclosures in English and Hinglish, including a single root or an equivalent numeric form. It allows the exact template-generated L4 line and uses plain fallback guidance if a message is flagged. Unusual wording and indirect mathematical disclosures can evade these focused patterns. During practice, the guarded values are the twin’s roots.
+The answer-leak guard replaces messages that directly disclose roots in common forms, such as `x = 2` or a pair of numeric roots. It checks the current problem and switches to the twin during practice. It explicitly allows the tutor's exact unevaluated L4 line. Indirect hints and unusual phrasing can get through.
 
-## Checker behavior
+The app asks the student to confirm the reading before showing a diagnosis. It rejects photos it reads as non-maths and readings with confidence below 0.60, an unsupported problem equation, or no parseable step. If a line still needs checking, the tutor asks the student to review the transcription.
 
-- `step_verdicts` records `ok`, `wrong`, or `unverified` in transcription order. For equations and root answers, the verdict compares the full set with the original equation. The checker expands `±` into two branches. Root order and repeated roots do not change a set.
-- `local_equivalence` records whether a line agrees with the preceding checked equation or set of values, starting with the original equation. Auxiliary lines have no local comparison. An unreadable line breaks the local comparison, and later steps can still be checked against the original.
-- The checker reports the first confirmed wrong line and the first unverified line. It sets `needs_transcription_confirmation` when an unverified line could hide an earlier mistake. A correct final answer can coexist with an earlier wrong or unverified step.
-- Quadratic coefficient assignments (`a`, `b`, `c`) and discriminant equalities (`D`) are checked using the original polynomial after moving everything to the left. The checker uses the raw auxiliary line when available so it can check each link of a written equality chain.
+## Supported scope
 
-## Limitations
+Class 10 linear and quadratic equations in one variable over the real numbers. [misconceptions.json](ruko/misconceptions.json) contains four quadratic detectors and a fallback.
 
-- Solution-set comparison checks which values solve the equation. It cannot establish the student's reasoning or catch an incorrect operation that happens to preserve the same set, including a switch between unrelated equations with no real roots.
-- The checker can flag a supported equation that introduces or loses a root. It cannot infer the operation that caused the change. Division by an expression containing the unknown and squaring that produces a polynomial above degree two are unverified. Both are outside the supported parser and equation scope.
-- Coefficient and discriminant checks use the original equation's coefficients. Correct calculations based on a rescaled equation can receive a `wrong` verdict. Other scratch work, general equality chains, and prose answers such as “no real roots” are outside the supported notation. A bare numeric expression supplied as a calculation or answer is interpreted as a candidate root.
-- The parser accepts a bounded subset of mathematical notation. Unreadable handwriting, malformed syntax, unknown symbols, and unsupported functions or expressions can produce an `unverified` verdict. A transcription error that still forms valid math can affect the verdict.
+- `sign_of_b_dropped` — drops the minus in `−b`.
+- `wrong_discriminant` — uses a recognised error in the discriminant.
+- `forgot_plus_minus` — gives only one branch of `±`.
+- `divide_only_part_of_numerator` — divides only part of the numerator.
+- `unknown` — the evidence does not fit a single supported pattern.
 
 ## Tests
 
-With the project requirements installed in Python 3.11 or newer, run `python -m pytest -q` from the project root. The automated tests run without live Gemini requests.
+Run from the project root with the virtual environment active.
 
-The offline suite recorded **162 passed, 1 skipped**. The skipped test is the opt-in live Gemini request. Streamlit AppTest covers the three demo files and cache reuse, missing credentials and retry, unusable photos, edits and backward navigation, substitution, language changes, twin practice and the notebook. Tests exercise the live code path with a substituted Gemini transport or explicitly select a fixture by its prepared-photo hash with the process environment switch `RUKO_MOCK=1`.
-
-Headless Chrome exercised the fixture journey through notebook download, keyboard back-navigation, disabled future stages, the red ellipse and reduced motion. At a 390px viewport, the photo and editor stacked without horizontal overflow and the measured breadcrumb target was 44px tall. Calculated text contrast on paper is 13.78:1 for ink, 4.68:1 for muted ink and 4.62:1 for red. These checks cover the specified text pairs. Physical devices, other browser engines, live Gemini through the browser and a full accessibility audit remain unverified.
-
-Run `python scripts/print_journey.py` to print the Aarav and Meena simulations in English and Hinglish. See [DEMO.md](DEMO.md) for the five-minute walkthrough.
-
-## Trying a handwriting photo
-
-From the project root in PowerShell, use the configured Gemini key and model to inspect a photo.
-
-```powershell
-.\.venv\Scripts\python.exe scripts\try_vision.py .\demo_data\sign_of_b_dropped.jpg --no-cache --expect sign_of_b_dropped
-.\.venv\Scripts\python.exe scripts\try_vision.py .\demo_data\wrong_discriminant.jpg --no-cache --expect wrong_discriminant
-.\.venv\Scripts\python.exe scripts\try_vision.py .\demo_data\sample_handwriting.jpg --rotate 270 --no-cache --expect forgot_plus_minus
+```bash
+python -m pytest -q
 ```
 
-The CLI prints the original reading, normalized text, confidence, boxes, checker verdicts, first confirmed wrong step, and inferred misconception as JSON. `--expect` compares the inferred tag with the expected one and exits with status 2 on a mismatch. The sideways sample requires 270 degrees of clockwise rotation after EXIF correction.
+**163 passed, 0 failed, 1 skipped** on Python 3.11.9 for Windows. The suite runs offline. Tests use `RUKO_MOCK=1` as a test-only switch for matching photo fixtures, or replace Gemini transport with test responses. The skipped test is the opt-in live Gemini test, enabled with `RUKO_LIVE_TEST=1` and a configured key and model.
 
-For a usable reading, the CLI saves a new PNG under `.cache/vision/` and reports its full path as `annotated_image`. Compare the PNG with the original and check the printed raw text, especially the student's signs and fraction bars. The overlay uses the same prepared image Gemini sees. A box with valid geometry can still point to the wrong handwriting, so verify its placement visually. An unusable reading returns a re-upload message and exits with status 2 before diagnosis.
+## Known limitations
 
-Live responses are cached by prepared image hash, prompt, schema, model, temperature, and normalization version. `--no-cache` makes a fresh request.
+- OCR has been checked on only a handful of photos. Handwriting and image quality matter, and readings can vary across requests. The student confirms the reading for that reason.
+- The checker can miss a faulty operation that happens to preserve the solution set. The detector covers four mistake patterns.
+- The confusion score is a heuristic based on observed replies. The answer-leak guard can miss indirect hints, and students can use repeated self-checks to guess roots.
+- Browser checks used headless Chrome. Physical phones, other browsers, and a full accessibility audit remain unverified.
 
-Boxes use `[ymin, xmin, ymax, xmax]` relative to the upright image. A coordinate of 500 is halfway across its axis. A missing, reversed, zero-area, malformed or out-of-range box becomes `null` for that line. Its text remains available for review.
+## How I built this
 
-The CLI sets `review_transcription` when Gemini reports confidence below 0.8 or the checker marks a line unverified. Confidence is a review signal. Even a high-confidence reading can contain an OCR error, and a schema-valid response can omit a handwritten line.
+I built Ruko with AI coding help from Codex and used Gemini for vision.
 
-To opt into one fresh Gemini request, run the live test explicitly.
+### Decisions I made
 
-```powershell
-$env:RUKO_LIVE_TEST = "1"
-.\.venv\Scripts\python.exe -m pytest -q -m live
-Remove-Item Env:RUKO_LIVE_TEST
+- What Gemini reads and what the code checks.
+- How the hint ladder changes the task.
+- Which misconceptions to cover and how to word the guidance.
+- Which replies change the confusion score.
+- Which answer disclosures the leak guard blocks.
+- Why L4 shows an unevaluated setup.
+
+## Credits
+
+- Streamlit and google-genai — Apache-2.0
+- SymPy, httpx, and python-dotenv — BSD-3-Clause
+- pydantic and pytest — MIT
+- Pillow — MIT-CMU
+
+## Project structure
+
+```text
+.
+|-- app.py                  Streamlit entry point
+|-- ruko/
+|   |-- ui/                 Theme and display components
+|   |-- vision.py           Photo preparation and transcription
+|   |-- llm.py              Gemini client and response cache
+|   |-- checker.py          SymPy step checks
+|   |-- misconceptions.py   Detector and twin generator
+|   |-- misconceptions.json
+|   |-- tutor.py            Lesson state and templates
+|   `-- leak_guard.py
+|-- demo_data/              Three practice photos and their fixtures
+|-- scripts/                Journey and vision utilities
+|-- tests/                  pytest and Streamlit AppTest
+|-- .streamlit/config.toml
+|-- .env.example
+|-- requirements.txt
+`-- DEMO.md
 ```
-
-## Demo and credits
-
-Demo video link pending recording.
-
-Built with Codex and Gemini. The notebook uses Fraunces for headings, Hind for body text and Caveat for teacher notes. Google Fonts supplies the typefaces when available, with local system fallbacks.
